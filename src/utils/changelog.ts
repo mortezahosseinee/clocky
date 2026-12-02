@@ -1,8 +1,31 @@
 import { ChangelogItem } from "../types";
 
-export const APP_CURRENT_VERSION = "v2.0.20";
+export const APP_CURRENT_VERSION = "v2.0.21";
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: "v2.0.21",
+    releaseDate: "2026-11-23",
+    releaseDateFa: "۱۴۰۵/۰۹/۰۲",
+    titleFa:
+      "تثبیت ماندگاری تنظیمات AI Flow در رفرش صفحه، دیالوگ بازبینی پیش از ارسال دسته‌ای و جلوگیری هوشمند از ارسال رکوردهای تکراری",
+    titleEn:
+      "Persistent AI Flow Settings across Refreshes, Batch Sync Review Dialog & Duplicate Prevention",
+    changesFa: [
+      "ذخیره و همگام‌سازی پایدار کل تنظیمات و نگاشت‌های AI Flow در دیتابیس PostgreSQL و جلوگیری از پاک‌شدن آن‌ها در رفرش صفحه یا همگام‌سازی با سرور",
+      "افزودن دیالوگ بازبینی جامع (Review Dialog) پیش از ارسال دسته‌ای رکوردها با امکان فیلتر بر اساس «ارسال‌نشده‌ها»، «ارسال‌شده‌ها» و جستجو",
+      "ردیابی خودکار رکوردهای ارسال‌شده و انتخاب پیش‌فرض فقط رکوردهای جدید و ارسال‌نشده جهت جلوگیری از ارسال مجدد و تکراری",
+      "امکان انتخاب یا لغو انتخاب گزینشی رکوردها در جدول بازبینی قبل از تایید نهایی ارسال به AI Flow",
+      "به‌روزرسانی بلادرنگ وضعیت همگام‌سازی در حافظه محلی و پایگاه داده پس از هر ارسال موفق",
+    ],
+    changesEn: [
+      "Persistent storage of AI Flow settings and user mappings in PostgreSQL, preventing data loss on browser refresh or server sync",
+      "Added comprehensive batch sync review dialog allowing detailed inspection and filtering by unsent/synced status before dispatch",
+      "Automated tracking of previously synced records with smart default selection of only unsent records to eliminate duplicate submissions",
+      "Granular checkbox selection and search filtering in review table prior to final batch confirmation",
+      "Real-time synchronization status updates in local storage and database after each successful batch transmission",
+    ],
+  },
   {
     version: "v2.0.20",
     releaseDate: "2026-11-23",

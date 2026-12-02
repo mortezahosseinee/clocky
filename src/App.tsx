@@ -94,7 +94,7 @@ export default function App() {
       const validTabs: ActiveTab[] = [
         'dashboard', 'allRecords', 'attendance', 'missions', 'leaves', 'special',
         'projects', 'reports', 'backups', 'requests', 'users',
-        'groups', 'profile', 'logs', 'settings', 'sessions', 'messenger'
+        'groups', 'profile', 'logs', 'settings', 'integrations', 'sessions', 'messenger'
       ];
       if (validTabs.includes(hash)) return hash;
 
@@ -122,7 +122,7 @@ export default function App() {
       const validTabs: ActiveTab[] = [
         'dashboard', 'allRecords', 'attendance', 'missions', 'leaves', 'special',
         'projects', 'reports', 'backups', 'requests', 'users',
-        'groups', 'profile', 'logs', 'settings', 'sessions', 'messenger'
+        'groups', 'profile', 'logs', 'settings', 'integrations', 'sessions', 'messenger'
       ];
       if (validTabs.includes(hash)) {
         setActiveTabState(hash);

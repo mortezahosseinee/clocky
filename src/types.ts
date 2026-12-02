@@ -28,6 +28,7 @@ export interface AiFlowIntegrationConfig {
   lastStatus?: 'success' | 'error' | 'idle';
   lastError?: string;
   lastUpsertedCount?: number;
+  syncedRecordKeys?: string[]; // keys in format "${userId}_${date}"
 }
 
 export interface SystemSettings {

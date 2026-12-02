@@ -28125,6 +28125,7 @@ app.get("/api/sync", async (req, res) => {
         const groupsRes = await pgPool.query("SELECT * FROM groups").catch(() => ({ rows: [] }));
         const projectsRes = await pgPool.query("SELECT * FROM projects").catch(() => ({ rows: [] }));
         const attRes = await pgPool.query("SELECT * FROM attendance_records").catch(() => ({ rows: [] }));
+        await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
         const settingsRes = await pgPool.query("SELECT * FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
         const reqRes = await pgPool.query("SELECT * FROM registration_requests ORDER BY requested_at DESC").catch(() => ({ rows: [] }));
         const requests = (reqRes.rows || []).map((r) => ({
@@ -28198,6 +28199,12 @@ app.get("/api/sync", async (req, res) => {
         let settings = void 0;
         if (settingsRes.rows && settingsRes.rows[0]) {
           const s = settingsRes.rows[0];
+          let aiFlowConfig = void 0;
+          if (s.ai_flow_config) {
+            aiFlowConfig = typeof s.ai_flow_config === "string" ? JSON.parse(s.ai_flow_config) : s.ai_flow_config;
+          } else if (existingFile.settings?.aiFlowConfig) {
+            aiFlowConfig = existingFile.settings.aiFlowConfig;
+          }
           settings = {
             organizationName: s.organization_name || "",
             organizationLogo: s.organization_logo || "",
@@ -28207,7 +28214,8 @@ app.get("/api/sync", async (req, res) => {
             tempPasswordExpiryMinutes: s.temp_password_expiry_minutes || 60,
             leaveTypes: s.leave_types,
             specialWorkTypes: s.special_work_types,
-            blockedIps: s.blocked_ips
+            blockedIps: s.blocked_ips,
+            aiFlowConfig
           };
         }
         const pgPayload = {
@@ -28619,11 +28627,12 @@ app.post("/api/sync", async (req, res) => {
         if (payload.settings && typeof payload.settings === "object") {
           const s = payload.settings;
           try {
+            await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
             await pgPool.query(`
               INSERT INTO system_settings (
                 id, organization_name, organization_logo, primary_color, secondary_color,
-                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips
-              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)
+                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips, ai_flow_config
+              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb)
               ON CONFLICT (id) DO UPDATE SET
                 organization_name = EXCLUDED.organization_name,
                 organization_logo = EXCLUDED.organization_logo,
@@ -28633,7 +28642,8 @@ app.post("/api/sync", async (req, res) => {
                 temp_password_expiry_minutes = EXCLUDED.temp_password_expiry_minutes,
                 leave_types = EXCLUDED.leave_types,
                 special_work_types = EXCLUDED.special_work_types,
-                blocked_ips = EXCLUDED.blocked_ips;
+                blocked_ips = EXCLUDED.blocked_ips,
+                ai_flow_config = COALESCE(EXCLUDED.ai_flow_config, system_settings.ai_flow_config);
             `, [
               s.organizationName || "\u0634\u0631\u06A9\u062A \u0645\u0647\u0646\u062F\u0633\u06CC \u0648 \u0646\u0648\u0622\u0648\u0631\u06CC \u062F\u0627\u062F\u0647\u200C\u067E\u0631\u062F\u0627\u0632",
               s.organizationLogo || "",
@@ -28643,7 +28653,8 @@ app.post("/api/sync", async (req, res) => {
               s.tempPasswordExpiryMinutes || 60,
               JSON.stringify(s.leaveTypes || []),
               JSON.stringify(s.specialWorkTypes || []),
-              JSON.stringify(s.blockedIps || [])
+              JSON.stringify(s.blockedIps || []),
+              s.aiFlowConfig ? JSON.stringify(s.aiFlowConfig) : null
             ]);
           } catch {
           }
@@ -29675,19 +29686,37 @@ function convertJalaliToIso(jalaliStr) {
 
 const fs = import_fs.default || require("fs");
 
-app.get("/api/integrations/ai-flow/config", (req, res) => {
+app.get("/api/integrations/ai-flow/config", async (req, res) => {
   try {
     let existingFile = {};
     if (fs.existsSync(dbFile)) {
       try { existingFile = JSON.parse(fs.readFileSync(dbFile, "utf-8")); } catch {}
     }
-    const cfg = existingFile.settings?.aiFlowConfig || {
+    let cfg = existingFile.settings?.aiFlowConfig;
+
+    if (pgPool) {
+      try {
+        await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
+        const sRes = await pgPool.query("SELECT ai_flow_config FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
+        if (sRes.rows && sRes.rows[0] && sRes.rows[0].ai_flow_config) {
+          const pgCfg = typeof sRes.rows[0].ai_flow_config === "string"
+            ? JSON.parse(sRes.rows[0].ai_flow_config)
+            : sRes.rows[0].ai_flow_config;
+          cfg = { ...(cfg || {}), ...pgCfg };
+        }
+      } catch {}
+    }
+
+    return res.json(cfg || {
       enabled: false,
       apiUrl: "http://127.0.0.1:6060/api/workhours",
       apiToken: "",
-      userKeyMappings: {}
-    };
-    return res.json(cfg);
+      userKeyMappings: {},
+      syncScope: "all",
+      selectedUserIds: [],
+      selectedGroupIds: [],
+      syncedRecordKeys: []
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -29707,7 +29736,10 @@ app.post("/api/integrations/ai-flow/config", async (req, res) => {
 
     if (pgPool) {
       await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
-      await pgPool.query("UPDATE system_settings SET ai_flow_config = $1 WHERE id = 1", [JSON.stringify(newConfig)]).catch(() => {});
+      await pgPool.query(
+        "INSERT INTO system_settings (id, ai_flow_config) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET ai_flow_config = EXCLUDED.ai_flow_config",
+        [JSON.stringify(newConfig)]
+      ).catch(() => {});
     }
 
     return res.json({ success: true, config: newConfig });
@@ -29803,14 +29835,37 @@ app.post("/api/integrations/ai-flow/notify", async (req, res) => {
             }));
           }
         }
-        if (!dbData.settings?.aiFlowConfig) {
-          const sRes = await pgPool.query("SELECT ai_flow_config FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
-          if (sRes.rows?.[0]?.ai_flow_config) {
-            if (!dbData.settings) dbData.settings = {};
-            dbData.settings.aiFlowConfig = typeof sRes.rows[0].ai_flow_config === "string"
-              ? JSON.parse(sRes.rows[0].ai_flow_config)
-              : sRes.rows[0].ai_flow_config;
+        if (!dbData.users || dbData.users.length === 0) {
+          const uRes = await pgPool.query("SELECT * FROM users");
+          if (uRes.rows && uRes.rows.length > 0) {
+            dbData.users = uRes.rows.map(r => ({
+              id: r.id,
+              username: r.username,
+              firstName: r.first_name,
+              lastName: r.last_name,
+              role: r.role || "employee",
+              groupIds: Array.isArray(r.group_ids) ? r.group_ids : typeof r.group_ids === "string" ? JSON.parse(r.group_ids || "[]") : []
+            }));
           }
+        }
+        if (!dbData.groups || dbData.groups.length === 0) {
+          const gRes = await pgPool.query("SELECT * FROM groups");
+          if (gRes.rows && gRes.rows.length > 0) {
+            dbData.groups = gRes.rows.map(r => ({
+              id: r.id,
+              name: r.name,
+              memberUserIds: Array.isArray(r.member_user_ids) ? r.member_user_ids : typeof r.member_user_ids === "string" ? JSON.parse(r.member_user_ids || "[]") : []
+            }));
+          }
+        }
+        await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
+        const sRes = await pgPool.query("SELECT ai_flow_config FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
+        if (sRes.rows?.[0]?.ai_flow_config) {
+          if (!dbData.settings) dbData.settings = {};
+          const pgCfg = typeof sRes.rows[0].ai_flow_config === "string"
+            ? JSON.parse(sRes.rows[0].ai_flow_config)
+            : sRes.rows[0].ai_flow_config;
+          dbData.settings.aiFlowConfig = { ...(dbData.settings.aiFlowConfig || {}), ...pgCfg };
         }
       } catch (err) {
         console.warn("pgPool fetch fallback notice in notify:", err?.message);
@@ -29872,6 +29927,18 @@ app.post("/api/integrations/ai-flow/notify", async (req, res) => {
       cfg.lastStatus = "success";
       cfg.lastError = "";
       cfg.lastUpsertedCount = resJson.upserted || 1;
+
+      const sentKey = `${userId}_${date}`;
+      const existingKeys = Array.isArray(cfg.syncedRecordKeys) ? cfg.syncedRecordKeys : [];
+      if (!existingKeys.includes(sentKey)) {
+        cfg.syncedRecordKeys = [...existingKeys, sentKey];
+      }
+      if (pgPool) {
+        pgPool.query(
+          "INSERT INTO system_settings (id, ai_flow_config) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET ai_flow_config = EXCLUDED.ai_flow_config",
+          [JSON.stringify(cfg)]
+        ).catch(() => {});
+      }
     } else {
       cfg.lastSyncAt = (/* @__PURE__ */ new Date()).toISOString();
       cfg.lastStatus = "error";
@@ -29888,7 +29955,7 @@ app.post("/api/integrations/ai-flow/notify", async (req, res) => {
 
 app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
   try {
-    const { startDate, endDate, userKeyMappings, syncScope, selectedUserIds, selectedGroupIds } = req.body;
+    const { startDate, endDate, userKeyMappings, syncScope, selectedUserIds, selectedGroupIds, selectedRecordKeys } = req.body;
     let dbData = {};
     if (fs.existsSync(dbFile)) {
       try { dbData = JSON.parse(fs.readFileSync(dbFile, "utf-8")); } catch {}
@@ -29917,9 +29984,28 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
               firstName: r.first_name,
               lastName: r.last_name,
               role: r.role || "employee",
-              groupIds: Array.isArray(r.group_ids) ? r.group_ids : []
+              groupIds: Array.isArray(r.group_ids) ? r.group_ids : typeof r.group_ids === "string" ? JSON.parse(r.group_ids || "[]") : []
             }));
           }
+        }
+        if (!dbData.groups || dbData.groups.length === 0) {
+          const gRes = await pgPool.query("SELECT * FROM groups");
+          if (gRes.rows && gRes.rows.length > 0) {
+            dbData.groups = gRes.rows.map(r => ({
+              id: r.id,
+              name: r.name,
+              memberUserIds: Array.isArray(r.member_user_ids) ? r.member_user_ids : typeof r.member_user_ids === "string" ? JSON.parse(r.member_user_ids || "[]") : []
+            }));
+          }
+        }
+        await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
+        const sRes = await pgPool.query("SELECT ai_flow_config FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
+        if (sRes.rows?.[0]?.ai_flow_config) {
+          if (!dbData.settings) dbData.settings = {};
+          const pgCfg = typeof sRes.rows[0].ai_flow_config === "string"
+            ? JSON.parse(sRes.rows[0].ai_flow_config)
+            : sRes.rows[0].ai_flow_config;
+          dbData.settings.aiFlowConfig = { ...(dbData.settings.aiFlowConfig || {}), ...pgCfg };
         }
       } catch (err) {
         console.warn("pgPool fetch fallback notice in sync-batch:", err?.message);
@@ -29958,6 +30044,10 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
       if (endDate && d > endDate) continue;
 
       const key = `${r.userId}_${d}`;
+      if (Array.isArray(selectedRecordKeys) && selectedRecordKeys.length > 0 && !selectedRecordKeys.includes(key)) {
+        continue;
+      }
+
       const cur = dayMap.get(key) || { userId: r.userId, date: d, totalMinutes: 0 };
       cur.totalMinutes += (Number(r.durationMinutes) || 0);
       dayMap.set(key, cur);
@@ -29969,6 +30059,7 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
       const displayName = u ? `${u.firstName || ""} ${u.lastName || ""}`.trim() || userKey : userKey;
       const hours = Math.min(24, Math.round((item.totalMinutes / 60) * 100) / 100);
       return {
+        key: `${item.userId}_${item.date}`,
         userKey,
         displayName,
         date: convertJalaliToIso(item.date),
@@ -29986,13 +30077,20 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
 
     for (let i = 0; i < recordsToSend.length; i += chunkSize) {
       const chunk = recordsToSend.slice(i, i + chunkSize);
+      const postPayload = chunk.map(({ userKey, displayName, date, hours }) => ({
+        userKey,
+        displayName,
+        date,
+        hours
+      }));
+
       const postRes = await fetch(effectiveApiUrl, {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${effectiveApiToken}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ records: chunk })
+        body: JSON.stringify({ records: postPayload })
       });
 
       if (!postRes.ok) {
@@ -30003,19 +30101,32 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
       totalUpserted += (data.upserted || chunk.length);
     }
 
+    const sentKeys = recordsToSend.map(r => r.key);
+    const existingKeys = Array.isArray(cfg.syncedRecordKeys) ? cfg.syncedRecordKeys : [];
+    const updatedSyncedKeys = Array.from(new Set([...existingKeys, ...sentKeys]));
+
     if (!dbData.settings) dbData.settings = {};
     if (!dbData.settings.aiFlowConfig) dbData.settings.aiFlowConfig = {};
     dbData.settings.aiFlowConfig.lastSyncAt = (/* @__PURE__ */ new Date()).toISOString();
     dbData.settings.aiFlowConfig.lastStatus = "success";
     dbData.settings.aiFlowConfig.lastError = "";
     dbData.settings.aiFlowConfig.lastUpsertedCount = totalUpserted;
+    dbData.settings.aiFlowConfig.syncedRecordKeys = updatedSyncedKeys;
     try { fs.writeFileSync(dbFile, JSON.stringify(dbData, null, 2), "utf-8"); } catch {}
+
+    if (pgPool) {
+      pgPool.query(
+        "INSERT INTO system_settings (id, ai_flow_config) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET ai_flow_config = EXCLUDED.ai_flow_config",
+        [JSON.stringify(dbData.settings.aiFlowConfig)]
+      ).catch(() => {});
+    }
 
     return res.json({
       ok: true,
       totalRecords: recordsToSend.length,
       batches: totalBatches,
-      upserted: totalUpserted
+      upserted: totalUpserted,
+      syncedRecordKeys: updatedSyncedKeys
     });
   } catch (err) {
     return res.status(500).json({ error: err.message });
