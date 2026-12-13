@@ -160,10 +160,6 @@ export function isValidTimeZone(tz: string | undefined | null): boolean {
 }
 
 export function getBrowserDefaultTimeZone(): string {
-  try {
-    const sysTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (sysTz && isValidTimeZone(sysTz)) return sysTz;
-  } catch {}
   return DEFAULT_RECORD_TIMEZONE;
 }
 

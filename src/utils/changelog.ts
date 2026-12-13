@@ -1,8 +1,25 @@
 import { ChangelogItem } from "../types";
 
-export const APP_CURRENT_VERSION = "v2.0.22";
+export const APP_CURRENT_VERSION = "v2.0.23";
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: "v2.0.23",
+    releaseDate: "2026-12-13",
+    releaseDateFa: "۱۴۰۵/۰۹/۲۲",
+    titleFa:
+      "تنظیم منطقه زمانی پیش‌فرض سامانه بر روی ایران (Asia/Tehran) برای تمامی کاربران",
+    titleEn:
+      "Set Default Application Timezone to Iran (Asia/Tehran)",
+    changesFa: [
+      "تنظیم منطقه زمانی پیش‌فرض کل سامانه بر روی ایران (Asia/Tehran) جهت همسانی کامل ساعت و تاریخ در همه مرورگرها و سیستم‌ها",
+      "به‌روزرسانی دکمه بازنشانی منطقه زمانی در تنظیمات به «پیش‌فرض (ایران)»",
+    ],
+    changesEn: [
+      "Set Iran (Asia/Tehran) as the default application timezone across all browsers and environments",
+      "Updated the timezone reset button in Settings to Default (Iran)",
+    ],
+  },
   {
     version: "v2.0.22",
     releaseDate: "2026-12-13",

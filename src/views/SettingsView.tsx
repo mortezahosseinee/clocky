@@ -558,10 +558,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, lang }) => {
               type="button"
               onClick={() => applyTimezoneSelection(null)}
               className="px-3 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
-              title={isPersian ? `بازنشانی به پیش‌فرض سیستم (${browserDefaultTz})` : `Reset to system default (${browserDefaultTz})`}
+              title={isPersian ? `بازنشانی به پیش‌فرض ایران (${browserDefaultTz})` : `Reset to Iran default (${browserDefaultTz})`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isPersian ? 'پیش‌فرض سیستم' : 'System Default'}</span>
+              <span>{isPersian ? 'پیش‌فرض (ایران)' : 'Default (Iran)'}</span>
             </button>
           </div>
         </div>
