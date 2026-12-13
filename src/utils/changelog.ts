@@ -1,8 +1,29 @@
 import { ChangelogItem } from "../types";
 
-export const APP_CURRENT_VERSION = "v2.0.21";
+export const APP_CURRENT_VERSION = "v2.0.22";
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: "v2.0.22",
+    releaseDate: "2026-12-13",
+    releaseDateFa: "۱۴۰۵/۰۹/۲۲",
+    titleFa:
+      "امکان انتخاب منطقه زمانی (Timezone) دلخواه برای هر کاربر با جستجو و تایپ آزاد و نمایش تمام ساعت‌ها و تاریخ‌ها بر اساس آن",
+    titleEn:
+      "Per-User Searchable & Typeable Application Timezone with App-Wide Date & Time Adaptation",
+    changesFa: [
+      "افزودن بخش «منطقه زمانی کل نرم‌افزار (Timezone)» در تنظیمات برای تمامی کاربران با قابلیت جستجوی فارسی/انگلیسی، تایپ مستقیم شناسه IANA (مانند Europe/London) یا اختلاف ساعت (مانند +03:30) و پیش‌نمایش زنده ساعت و تاریخ",
+      "تبدیل و نمایش خودکار تمامی ساعت‌ها و تاریخ‌های سامانه شامل رکوردهای کارکرد (شروع/پایان)، تایمر زنده، گزارش‌ها، لاگ‌های سیستم، نشست‌ها، سابقه ورود و پیام‌رسان بر اساس منطقه زمانی فعال کاربر",
+      "افزودن نشانگر زنده ساعت و منطقه زمانی فعال در نوار بالای سامانه با دسترسی سریع به تنظیمات",
+      "ذخیره‌سازی پایدار منطقه زمانی انتخابی هر کاربر و منطقه زمانی مبدا رکوردها در دیتابیس PostgreSQL و همگام‌سازی بین دستگاه‌ها",
+    ],
+    changesEn: [
+      "Added searchable and typeable Application Timezone selector in Settings for all users supporting all IANA timezones, Persian/English city search, manual UTC offsets (e.g. +03:30), and live clock preview",
+      "Automatically adapted all work records, live tracker, date/time pickers, reports, audit logs, active sessions, login history, and messenger timestamps to the user's chosen timezone",
+      "Added a live active timezone & clock badge in the top navigation bar with quick access to Settings",
+      "Persisted user timezone preferences and record source timezones in PostgreSQL for cross-device synchronization",
+    ],
+  },
   {
     version: "v2.0.21",
     releaseDate: "2026-11-23",

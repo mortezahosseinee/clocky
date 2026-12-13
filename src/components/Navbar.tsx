@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { translations, Language } from '../utils/translations';
 import { StorageService } from '../utils/storage';
-import { Globe, LogOut, Menu } from 'lucide-react';
+import { getCurrentTimeHHMM, toPersianDigits } from '../utils/jalali';
+import { getActiveTimezone, getTimeZoneOffsetMinutes, formatOffsetMinutes } from '../utils/timezone';
+import { Globe, LogOut, Menu, Clock } from 'lucide-react';
 import { UserAvatar } from './UserAvatar';
 
 interface NavbarProps {
@@ -11,6 +13,7 @@ interface NavbarProps {
   lang: Language;
   onToggleLang: () => void;
   onOpenMobileMenu?: () => void;
+  onNavigateSettings?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -18,11 +21,32 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   lang,
   onToggleLang,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  onNavigateSettings
 }) => {
   const t = translations[lang];
   const isPersian = lang === 'fa';
   const settings = StorageService.getSettings();
+
+  const [activeTz, setActiveTz] = useState<string>(() => getActiveTimezone());
+  const [clockTime, setClockTime] = useState<string>(() => getCurrentTimeHHMM());
+
+  useEffect(() => {
+    const refresh = () => {
+      const tz = getActiveTimezone();
+      setActiveTz(tz);
+      setClockTime(getCurrentTimeHHMM(tz));
+    };
+    refresh();
+    const interval = setInterval(refresh, 5000);
+    window.addEventListener('app_timezone_changed', refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('app_timezone_changed', refresh);
+    };
+  }, []);
+
+  const tzOffset = formatOffsetMinutes(getTimeZoneOffsetMinutes(activeTz));
 
   const getRoleBadge = () => {
     switch (user.role) {
@@ -81,6 +105,19 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       <div className="flex items-center gap-2 sm:gap-3">
+        {/* Active Timezone & Live Time Pill */}
+        <button
+          type="button"
+          onClick={onNavigateSettings}
+          className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors cursor-pointer"
+          title={isPersian ? `منطقه زمانی فعال: ${activeTz} (${tzOffset}) - کلیک برای تغییر در تنظیمات` : `Active Timezone: ${activeTz} (${tzOffset}) - Click to change`}
+          dir="ltr"
+        >
+          <Clock className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+          <span className="font-mono font-bold">{isPersian ? toPersianDigits(clockTime) : clockTime}</span>
+          <span className="text-[10px] text-slate-400 font-mono hidden lg:inline">({activeTz.split('/').pop()?.replace(/_/g, ' ')})</span>
+        </button>
+
         {/* Language switch */}
         <button
           onClick={onToggleLang}

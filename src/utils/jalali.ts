@@ -3,6 +3,14 @@
  * Robust, lightweight, and zero external dependencies.
  */
 
+import {
+  DEFAULT_RECORD_TIMEZONE,
+  getActiveTimezone,
+  getZonedGregorianParts,
+  zonedWallClockToEpochMs,
+  resolveTimeZoneInput
+} from './timezone';
+
 // Persian Month Names
 export const PERSIAN_MONTHS = [
   'فروردین', 'اردیبهشت', 'خرداد',
@@ -74,23 +82,33 @@ export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, 
 }
 
 /**
- * Formats a Date instance as Jalali string: "1403/07/15"
+ * Formats a Date instance (or current time in the active user timezone) as Jalali string: "1405/09/22"
  */
-export function getTodayJalali(): string {
-  const now = new Date();
-  const [jy, jm, jd] = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+export function getTodayJalali(tz?: string): string {
+  const parts = getZonedGregorianParts(Date.now(), tz);
+  const [jy, jm, jd] = gregorianToJalali(parts.year, parts.month, parts.day);
   return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
 }
 
-export function getCurrentJalaliParts(): { year: number; month: number; day: number; monthName: string } {
-  const now = new Date();
-  const [jy, jm, jd] = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+export function getCurrentJalaliParts(tz?: string): { year: number; month: number; day: number; monthName: string } {
+  const parts = getZonedGregorianParts(Date.now(), tz);
+  const [jy, jm, jd] = gregorianToJalali(parts.year, parts.month, parts.day);
   return {
     year: jy,
     month: jm,
     day: jd,
     monthName: PERSIAN_MONTHS[jm - 1]
   };
+}
+
+export function getCurrentTimeHHMM(tz?: string): string {
+  const parts = getZonedGregorianParts(Date.now(), tz);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
+}
+
+export function getCurrentTimeHHMMSS(tz?: string): string {
+  const parts = getZonedGregorianParts(Date.now(), tz);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}:${String(parts.second).padStart(2, '0')}`;
 }
 
 export function formatJalaliDisplay(jalaliDateStr: string, isPersian = true): string {
@@ -108,13 +126,14 @@ export function formatJalaliDisplay(jalaliDateStr: string, isPersian = true): st
 }
 
 /**
- * Calculate minutes between two Jalali date-times with minute precision
+ * Calculate minutes between two Jalali date-times with minute precision (timezone & DST aware)
  */
 export function calculateFullDurationMinutes(
   startDate: string,
   startTime: string,
   endDate: string,
-  endTime: string
+  endTime: string,
+  tz?: string
 ): number {
   if (!startDate || !startTime || !endDate || !endTime) return 0;
 
@@ -126,11 +145,10 @@ export function calculateFullDurationMinutes(
   const [gStartYear, gStartMonth, gStartDay] = jalaliToGregorian(sy, sm, sd);
   const [gEndYear, gEndMonth, gEndDay] = jalaliToGregorian(ey, em, ed);
 
-  const dtStart = new Date(gStartYear, gStartMonth - 1, gStartDay, sh || 0, smin || 0);
-  const dtEnd = new Date(gEndYear, gEndMonth - 1, gEndDay, eh || 0, emin || 0);
+  const startMs = zonedWallClockToEpochMs(gStartYear, gStartMonth, gStartDay, sh || 0, smin || 0, 0, tz);
+  const endMs = zonedWallClockToEpochMs(gEndYear, gEndMonth, gEndDay, eh || 0, emin || 0, 0, tz);
 
-  const diffMs = dtEnd.getTime() - dtStart.getTime();
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
+  const diffMinutes = Math.floor((endMs - startMs) / (1000 * 60));
   return diffMinutes > 0 ? diffMinutes : 0;
 }
 
@@ -348,4 +366,106 @@ export function formatDateWithWeekday(dateStr: string | undefined | null): strin
   const weekday = getJalaliWeekday(dateStr);
   const persianDate = toPersianDigits(dateStr);
   return weekday ? `${weekday} ${persianDate}` : persianDate;
+}
+
+/**
+ * Convert a Jalali date ("YYYY/MM/DD") and time ("HH:mm") from one timezone to another.
+ */
+export function convertJalaliDateTimeTimezone(
+  jalaliDateStr: string | undefined | null,
+  timeStr: string | undefined | null,
+  fromTz?: string,
+  toTz?: string
+): { date: string; time: string } {
+  const safeDate = jalaliDateStr && jalaliDateStr.includes('/') ? jalaliDateStr : getTodayJalali(toTz);
+  const safeTime = timeStr && timeStr.includes(':') ? timeStr : '00:00';
+  const srcTz = resolveTimeZoneInput(fromTz || DEFAULT_RECORD_TIMEZONE) || DEFAULT_RECORD_TIMEZONE;
+  const dstTz = resolveTimeZoneInput(toTz || getActiveTimezone()) || getActiveTimezone();
+  if (srcTz === dstTz) {
+    return { date: safeDate, time: safeTime };
+  }
+
+  const dParts = safeDate.split('/').map(Number);
+  const tParts = safeTime.split(':').map(Number);
+  if (dParts.length < 3 || dParts.some(isNaN) || tParts.length < 2 || tParts.some(isNaN)) {
+    return { date: safeDate, time: safeTime };
+  }
+
+  const [gy, gm, gd] = jalaliToGregorian(dParts[0], dParts[1], dParts[2]);
+  const epochMs = zonedWallClockToEpochMs(gy, gm, gd, tParts[0], tParts[1], 0, srcTz);
+  const dst = getZonedGregorianParts(epochMs, dstTz);
+  const [jy, jm, jd] = gregorianToJalali(dst.year, dst.month, dst.day);
+
+  return {
+    date: `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`,
+    time: `${String(dst.hour).padStart(2, '0')}:${String(dst.minute).padStart(2, '0')}`
+  };
+}
+
+/**
+ * Convert an attendance record's start/end date & time into the target (or active) timezone.
+ */
+export function getRecordInTimezone<T extends { date?: string; startDate?: string; startTime?: string; endDate?: string; endTime?: string; sourceTimezone?: string }>(
+  rec: T,
+  targetTz?: string
+): { startDate: string; startTime: string; endDate: string; endTime: string } {
+  const fromTz = rec.sourceTimezone || DEFAULT_RECORD_TIMEZONE;
+  const toTz = targetTz || getActiveTimezone();
+  const rawStartDate = rec.startDate || rec.date || getTodayJalali(fromTz);
+  const rawStartTime = rec.startTime || '08:00';
+  const rawEndDate = rec.endDate || rawStartDate;
+  const rawEndTime = rec.endTime || '17:00';
+
+  const s = convertJalaliDateTimeTimezone(rawStartDate, rawStartTime, fromTz, toTz);
+  const e = convertJalaliDateTimeTimezone(rawEndDate, rawEndTime, fromTz, toTz);
+  return {
+    startDate: s.date,
+    startTime: s.time,
+    endDate: e.date,
+    endTime: e.time
+  };
+}
+
+/**
+ * Format an ISO timestamp (or Date/ms) into the user's active timezone.
+ */
+export function formatTimestampInTimezone(
+  isoOrDate: string | number | Date | undefined | null,
+  isPersian = true,
+  includeSeconds = true,
+  tz?: string
+): string {
+  if (!isoOrDate) return '';
+  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (isNaN(dt.getTime())) return String(isoOrDate);
+
+  const p = getZonedGregorianParts(dt.getTime(), tz);
+  const timePart = includeSeconds
+    ? `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}:${String(p.second).padStart(2, '0')}`
+    : `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+
+  if (isPersian) {
+    const [jy, jm, jd] = gregorianToJalali(p.year, p.month, p.day);
+    const datePart = `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+    return toPersianDigits(`${datePart} - ${timePart}`);
+  } else {
+    const datePart = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+    return `${datePart} ${timePart}`;
+  }
+}
+
+/**
+ * Format only the HH:MM time of an ISO timestamp in the user's active timezone.
+ */
+export function formatTimeOnlyInTimezone(
+  isoOrDate: string | number | Date | undefined | null,
+  isPersian = true,
+  tz?: string
+): string {
+  if (!isoOrDate) return '';
+  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (isNaN(dt.getTime())) return String(isoOrDate);
+  const p = getZonedGregorianParts(dt.getTime(), tz);
+  const hhmm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
+  return isPersian ? toPersianDigits(hhmm) : hhmm;
 }

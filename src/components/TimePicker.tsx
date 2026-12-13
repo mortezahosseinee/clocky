@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, ChevronDown, Check } from 'lucide-react';
-import { toPersianDigits } from '../utils/jalali';
+import { toPersianDigits, getCurrentTimeHHMM } from '../utils/jalali';
 
 interface TimePickerProps {
   value: string; // HH:mm
@@ -184,8 +184,7 @@ export const TimePicker: React.FC<TimePickerProps> = ({
   };
 
   const handleSetCurrentTime = () => {
-    const now = new Date();
-    const formatted = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const formatted = getCurrentTimeHHMM();
     handleSelectTime(formatted);
   };
 

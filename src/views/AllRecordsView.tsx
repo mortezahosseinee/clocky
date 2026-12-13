@@ -13,8 +13,10 @@ import {
   formatMinutes,
   toPersianDigits,
   getJalaliWeekday,
-  formatDateWithWeekday
+  formatDateWithWeekday,
+  getRecordInTimezone
 } from '../utils/jalali';
+import { getActiveTimezone } from '../utils/timezone';
 import {
   Plus,
   Trash2,
@@ -148,9 +150,14 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
     return projects.filter(p => Array.isArray(p.groupIds) && p.groupIds.some(gid => userGroups.includes(gid)));
   }, [projects, isAdmin, user.groupIds]);
 
-  // Filtered records
+  // Filtered records (converted into user's active timezone)
   const filteredRecords = useMemo(() => {
-    return records.filter(r => {
+    return records
+      .map(r => {
+        const z = getRecordInTimezone(r);
+        return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+      })
+      .filter(r => {
       // User scope
       if (selectedUserId !== 'all' && r.userId !== selectedUserId) return false;
       if (!isAdmin && r.userId !== user.id) return false;
@@ -355,6 +362,7 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
       specialWorkType: formData.type === 'special' ? formData.specialWorkType : undefined,
       specialWorkTypeId: formData.type === 'special' && selectedSpecial && typeof selectedSpecial === 'object' ? selectedSpecial.id : undefined,
       notes: formData.notes.trim() || undefined,
+      sourceTimezone: getActiveTimezone(),
       createdAt: editingRecord ? editingRecord.createdAt : getTodayJalali(),
       updatedAt: new Date().toISOString()
     };

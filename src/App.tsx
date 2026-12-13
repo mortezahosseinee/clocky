@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { User } from './types';
 import { StorageService } from './utils/storage';
+import { getActiveTimezone } from './utils/timezone';
 import { translations, Language } from './utils/translations';
 import { Navbar } from './components/Navbar';
 import { Sidebar, ActiveTab } from './components/Sidebar';
@@ -137,6 +138,7 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   // Never show password change modal on refresh
   const [showPasswordChangeModal, setShowPasswordChangeModal] = useState(false);
+  const [activeTimezone, setActiveTimezoneState] = useState<string>(() => getActiveTimezone());
 
   // Sync language with HTML tag & document dir
   useEffect(() => {
@@ -171,16 +173,23 @@ export default function App() {
     };
     window.addEventListener('user_avatar_updated', handleAvatarUpdate);
 
+    const handleTzChange = (e: any) => {
+      setActiveTimezoneState(e?.detail?.timezone || getActiveTimezone());
+    };
+    window.addEventListener('app_timezone_changed', handleTzChange);
+
     StorageService.syncFromServer().then(updated => {
       if (updated) {
         const u = StorageService.getCurrentUser();
         if (u) setCurrentUser(u);
       }
+      setActiveTimezoneState(getActiveTimezone());
     });
 
     return () => {
       window.removeEventListener('app_theme_changed', handleThemeChange);
       window.removeEventListener('user_avatar_updated', handleAvatarUpdate);
+      window.removeEventListener('app_timezone_changed', handleTzChange);
     };
   }, []);
 
@@ -264,10 +273,12 @@ export default function App() {
           lang={lang}
           onToggleLang={handleToggleLang}
           onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+          onNavigateSettings={() => setActiveTab('settings')}
         />
 
         <main className="flex-1 p-3 sm:p-5 lg:p-6 max-w-7xl w-full mx-auto">
           <ViewErrorBoundary isPersian={lang === 'fa'} onReset={() => setActiveTab('dashboard')}>
+            <React.Fragment key={activeTab === 'settings' ? 'settings-view' : activeTimezone}>
             {activeTab === 'dashboard' && (
             <DashboardView
               user={currentUser}
@@ -404,6 +415,7 @@ export default function App() {
               lang={lang}
             />
           )}
+            </React.Fragment>
           </ViewErrorBoundary>
         </main>
       </div>

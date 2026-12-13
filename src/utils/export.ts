@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { formatMinutes } from './jalali';
+import { formatMinutes, formatTimestampInTimezone } from './jalali';
 import { StorageService } from './storage';
 
 export interface ExportColumn {
@@ -336,7 +336,7 @@ export function exportTableToPdfPrint(
             </div>
           </div>
           <div class="meta">
-            <div><strong>${isPersian ? 'تاریخ گزارش:' : 'Report Date:'}</strong> ${new Date().toLocaleDateString(isPersian ? 'fa-IR' : 'en-US')}</div>
+            <div><strong>${isPersian ? 'تاریخ گزارش:' : 'Report Date:'}</strong> ${formatTimestampInTimezone(new Date(), isPersian, false)}</div>
             <div><strong>${isPersian ? 'سامانه مدیریت تردد و کارکرد' : 'Attendance Management System'}</strong></div>
             <div>${isPersian ? 'قالب استاندارد قطع A4 افقی' : 'Standard A4 Landscape Layout'}</div>
           </div>

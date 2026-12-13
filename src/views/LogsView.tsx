@@ -3,7 +3,7 @@ import { User, SystemLog } from '../types';
 import { translations, Language } from '../utils/translations';
 import { StorageService } from '../utils/storage';
 import { exportTableToPdfPrint, exportTableToExcel, ExportColumn } from '../utils/export';
-import { toPersianDigits } from '../utils/jalali';
+import { toPersianDigits, formatTimestampInTimezone } from '../utils/jalali';
 import {
   History,
   Download,
@@ -113,7 +113,7 @@ export const LogsView: React.FC<LogsViewProps> = ({ user, lang }) => {
         header: isPersian ? 'زمان وقوع' : 'Timestamp',
         key: 'timestamp',
         width: 20,
-        format: val => new Date(val).toLocaleString(isPersian ? 'fa-IR' : 'en-US')
+        format: val => formatTimestampInTimezone(val, isPersian)
       }
     ];
 
@@ -136,7 +136,7 @@ export const LogsView: React.FC<LogsViewProps> = ({ user, lang }) => {
         header: isPersian ? 'زمان وقوع' : 'Timestamp',
         key: 'timestamp',
         width: 22,
-        format: val => new Date(val).toLocaleString(isPersian ? 'fa-IR' : 'en-US')
+        format: val => formatTimestampInTimezone(val, isPersian)
       }
     ];
 
@@ -325,7 +325,7 @@ export const LogsView: React.FC<LogsViewProps> = ({ user, lang }) => {
                   <td className="p-3 text-slate-700 leading-relaxed max-w-md">{log.details}</td>
                   <td className="p-3 font-mono text-slate-500" dir="ltr">{log.ip}</td>
                   <td className="p-3 text-slate-600 font-b-mitra text-xs" dir="ltr">
-                    {isPersian ? toPersianDigits(new Date(log.timestamp).toLocaleString('fa-IR')) : new Date(log.timestamp).toLocaleString('en-US')}
+                    {formatTimestampInTimezone(log.timestamp, isPersian)}
                   </td>
                 </tr>
               ))}

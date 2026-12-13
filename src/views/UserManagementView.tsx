@@ -6,7 +6,7 @@ import { copyToClipboard } from '../utils/clipboard';
 import { PersianDatePicker } from '../components/PersianDatePicker';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
-import { getTodayJalali, toPersianDigits, formatDateWithWeekday } from '../utils/jalali';
+import { getTodayJalali, toPersianDigits, formatDateWithWeekday, formatTimestampInTimezone } from '../utils/jalali';
 import {
   Users,
   UserPlus,
@@ -1774,9 +1774,11 @@ Valid for ${settings.tempPasswordExpiryMinutes} minutes.`;
                           {isPersian ? 'آخرین ارسال پیام توسط کاربر:' : 'Last Message Sent:'}
                         </span>
                         <span className="font-bold font-b-mitra text-slate-800 dark:text-slate-200">
-                          {uStats.lastSentAtFa
-                            ? toPersianDigits(uStats.lastSentAtFa)
-                            : (isPersian ? 'تاکنون پیامی ارسال نکرده است' : 'No messages sent yet')}
+                          {uStats.lastSentAt
+                            ? formatTimestampInTimezone(uStats.lastSentAt, isPersian, false)
+                            : (uStats.lastSentAtFa
+                                ? toPersianDigits(uStats.lastSentAtFa)
+                                : (isPersian ? 'تاکنون پیامی ارسال نکرده است' : 'No messages sent yet'))}
                         </span>
                       </div>
 
@@ -1785,9 +1787,11 @@ Valid for ${settings.tempPasswordExpiryMinutes} minutes.`;
                           {isPersian ? 'آخرین دریافت پیام توسط کاربر:' : 'Last Message Received:'}
                         </span>
                         <span className="font-bold font-b-mitra text-slate-800 dark:text-slate-200">
-                          {uStats.lastReceivedAtFa
-                            ? toPersianDigits(uStats.lastReceivedAtFa)
-                            : (isPersian ? 'تاکنون پیامی دریافت نکرده است' : 'No messages received yet')}
+                          {uStats.lastReceivedAt
+                            ? formatTimestampInTimezone(uStats.lastReceivedAt, isPersian, false)
+                            : (uStats.lastReceivedAtFa
+                                ? toPersianDigits(uStats.lastReceivedAtFa)
+                                : (isPersian ? 'تاکنون پیامی دریافت نکرده است' : 'No messages received yet'))}
                         </span>
                       </div>
                     </div>

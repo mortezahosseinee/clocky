@@ -4,11 +4,18 @@ import { StorageService } from '../utils/storage';
 import {
   toPersianDigits,
   getTodayJalali,
+  getCurrentTimeHHMM,
   calculateFullDurationMinutes,
   formatMinutes,
   addMinutesToTime,
-  jalaliToGregorian
+  jalaliToGregorian,
+  gregorianToJalali
 } from '../utils/jalali';
+import {
+  getActiveTimezone,
+  getZonedGregorianParts,
+  zonedWallClockToEpochMs
+} from '../utils/timezone';
 import { Play, Square, Timer, FolderKanban, CheckCircle2, X, Calendar, Clock } from 'lucide-react';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { TimePicker } from './TimePicker';
@@ -38,10 +45,9 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
     return projectsList.filter(p => Array.isArray(p.groupIds) && p.groupIds.some(gid => userGroups.includes(gid)));
   }, [projectsList, isAdmin, user.groupIds]);
 
-  // Initial time helper
+  // Initial time helper in active user timezone
   const getCurrentTimeStr = () => {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    return getCurrentTimeHHMM();
   };
 
   // Live Timer State
@@ -68,15 +74,14 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
     }
   });
 
-  // Calculate precise timestamp from Jalali date and HH:mm time in local timezone
+  // Calculate precise timestamp from Jalali date and HH:mm time in active user timezone
   const recalculateStartTs = (dateStr: string, timeStr: string): number => {
     try {
       const safeDate = dateStr && dateStr.includes('/') ? dateStr : getTodayJalali();
       const [jy, jm, jd] = safeDate.split('/').map(Number);
       const [h, m] = (timeStr || '00:00').split(':').map(Number);
       const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
-      const d = new Date(gy, gm - 1, gd, h || 0, m || 0, 0);
-      const ts = d.getTime();
+      const ts = zonedWallClockToEpochMs(gy, gm, gd, h || 0, m || 0, 0);
       return isNaN(ts) ? Date.now() : ts;
     } catch {
       return Date.now();
@@ -108,10 +113,14 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
         setSecondsElapsed(0);
         return;
       }
+      const zp = getZonedGregorianParts(startTs);
+      const [zjy, zjm, zjd] = gregorianToJalali(zp.year, zp.month, zp.day);
+      const zonedDateStr = `${zjy}/${String(zjm).padStart(2, '0')}/${String(zjd).padStart(2, '0')}`;
+      const zonedTimeStr = `${String(zp.hour).padStart(2, '0')}:${String(zp.minute).padStart(2, '0')}`;
       setTimerRunning(true);
       setTimerStartTs(startTs);
-      setTimerStartTimeStr(t.startTimeStr || getCurrentTimeStr());
-      setTimerStartDateStr(t.startDateStr || getTodayJalali());
+      setTimerStartTimeStr(zonedTimeStr || t.startTimeStr || getCurrentTimeStr());
+      setTimerStartDateStr(zonedDateStr || t.startDateStr || getTodayJalali());
       setTimerProjectId(t.projectId || '');
       setTimerNotes(t.notes || '');
       const diff = Math.floor((Date.now() - startTs) / 1000);
@@ -172,11 +181,13 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
     window.addEventListener('active_timer_sync', handleTimerSync);
     window.addEventListener('storage', handleTimerSync);
     window.addEventListener('app_storage_synced', handleTimerSync);
+    window.addEventListener('app_timezone_changed', handleTimerSync);
 
     return () => {
       window.removeEventListener('active_timer_sync', handleTimerSync);
       window.removeEventListener('storage', handleTimerSync);
       window.removeEventListener('app_storage_synced', handleTimerSync);
+      window.removeEventListener('app_timezone_changed', handleTimerSync);
     };
   }, [user.id]);
 
@@ -357,6 +368,7 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
       durationMinutes: durationMins,
       projectId: finalProjectId || undefined,
       notes: finalNotes || (isPersian ? 'ثبت کارکرد' : 'Work record tracked'),
+      sourceTimezone: getActiveTimezone(),
       createdAt: getTodayJalali(),
       updatedAt: new Date().toISOString()
     };

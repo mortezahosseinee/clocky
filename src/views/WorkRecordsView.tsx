@@ -11,8 +11,10 @@ import {
   calculateFullDurationMinutes,
   formatMinutes,
   toPersianDigits,
-  formatDateWithWeekday
+  formatDateWithWeekday,
+  getRecordInTimezone
 } from '../utils/jalali';
+import { getActiveTimezone } from '../utils/timezone';
 import {
   Plus,
   Trash2,
@@ -339,6 +341,7 @@ export const WorkRecordsView: React.FC<WorkRecordsViewProps> = ({
       specialWorkType: type === 'special' ? formSpecialType : undefined,
       missionDestination: type === 'mission' ? formMissionDestination : undefined,
       notes: formNotes,
+      sourceTimezone: getActiveTimezone(),
       createdAt: editingRecord ? editingRecord.createdAt : getTodayJalali()
     };
 
@@ -370,9 +373,13 @@ export const WorkRecordsView: React.FC<WorkRecordsViewProps> = ({
     }
   };
 
-  // Filtered and sorted records
+  // Filtered and sorted records (converted into user's active timezone)
   const filteredAndSortedRecords = useMemo(() => {
     return records
+      .map(r => {
+        const z = getRecordInTimezone(r);
+        return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+      })
       .filter(r => {
         const sDate = r.startDate || r.date || '';
         const eDate = r.endDate || r.startDate || r.date || '';

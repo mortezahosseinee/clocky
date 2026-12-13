@@ -12,7 +12,7 @@ import {
   isColorAvatar,
   getColorFromAvatar
 } from '../utils/deviceAndIp';
-import { toPersianDigits } from '../utils/jalali';
+import { toPersianDigits, formatTimestampInTimezone } from '../utils/jalali';
 import {
   User as UserIcon,
   Shield,
@@ -971,7 +971,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, lang, onUserUpda
                           </div>
                         </td>
                         <td className="p-3 text-slate-800 font-b-nazanin font-bold text-sm">
-                          {isPersian ? toPersianDigits(sess.loginAt) : sess.loginAt}
+                          {sess.loginAtIso
+                            ? formatTimestampInTimezone(sess.loginAtIso, isPersian)
+                            : (isPersian ? toPersianDigits(sess.loginAt) : sess.loginAt)}
                         </td>
                         <td className="p-3">
                           {isCurrent ? (
@@ -1082,9 +1084,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ user, lang, onUserUpda
                       <td className="p-3 font-mono font-bold text-slate-800">{att.ip}</td>
                       <td className="p-3 text-slate-600">{att.device}</td>
                       <td className="p-3 text-slate-700 font-b-nazanin font-semibold text-xs" dir="ltr">
-                        {isPersian
-                          ? toPersianDigits(new Date(att.timestamp).toLocaleString('fa-IR'))
-                          : new Date(att.timestamp).toLocaleString('en-US')}
+                        {formatTimestampInTimezone(att.timestamp, isPersian)}
                       </td>
                     </tr>
                   ))}

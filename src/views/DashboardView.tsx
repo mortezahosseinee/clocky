@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { User, AttendanceRecord, Project, WorkRecordType } from '../types';
 import { translations, Language } from '../utils/translations';
 import { StorageService, getCustomTypeTitle } from '../utils/storage';
-import { formatMinutes, getCurrentJalaliParts, getTodayJalali, toPersianDigits, calculateFullDurationMinutes, formatDateWithWeekday } from '../utils/jalali';
+import { formatMinutes, getCurrentJalaliParts, getTodayJalali, toPersianDigits, calculateFullDurationMinutes, formatDateWithWeekday, getRecordInTimezone } from '../utils/jalali';
+import { getActiveTimezone } from '../utils/timezone';
 import { exportTableToPdfPrint, exportTableToExcel, ExportColumn } from '../utils/export';
 import { PersianDatePicker } from '../components/PersianDatePicker';
 import { TimePicker } from '../components/TimePicker';
@@ -182,6 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       specialWorkType: quickAddType === 'special' ? qSpecialType : undefined,
       missionDestination: quickAddType === 'mission' ? qMissionDestination : undefined,
       notes: qNotes,
+      sourceTimezone: getActiveTimezone(),
       createdAt: getTodayJalali(),
       updatedAt: new Date().toISOString()
     };
@@ -206,10 +208,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [sortField, setSortField] = useState<'date' | 'type' | 'project' | 'duration'>('date');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
 
-  // Base records accessible by user role
+  // Base records accessible by user role (converted into active timezone)
   const baseRecords = useMemo(() => {
-    if (isAdmin) return recordsList;
-    return recordsList.filter(r => r.userId === user.id);
+    const scoped = isAdmin ? recordsList : recordsList.filter(r => r.userId === user.id);
+    return scoped.map(r => {
+      const z = getRecordInTimezone(r);
+      return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+    });
   }, [recordsList, isAdmin, user.id]);
 
   // Handle quick period switch

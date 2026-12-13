@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { User, UserSession } from '../types';
 import { translations, Language } from '../utils/translations';
 import { StorageService } from '../utils/storage';
-import { toPersianDigits } from '../utils/jalali';
+import { toPersianDigits, formatTimestampInTimezone } from '../utils/jalali';
 import { ConfirmModal } from '../components/ConfirmModal';
 import {
   Shield,
@@ -243,10 +243,14 @@ export const SessionsSecurityView: React.FC<SessionsSecurityViewProps> = ({ user
                       </div>
                     </td>
                     <td className="p-3 text-slate-800 font-b-mitra font-time text-sm font-bold">
-                      {toPersianDigits(sess.loginAt)}
+                      {sess.loginAtIso
+                        ? formatTimestampInTimezone(sess.loginAtIso, isPersian)
+                        : toPersianDigits(sess.loginAt)}
                     </td>
                     <td className="p-3 text-slate-700 font-b-mitra font-time text-sm font-bold">
-                      {toPersianDigits(sess.lastActiveAt)}
+                      {sess.lastActiveAtIso
+                        ? formatTimestampInTimezone(sess.lastActiveAtIso, isPersian)
+                        : toPersianDigits(sess.lastActiveAt)}
                     </td>
                     <td className="p-3">
                       {sess.isActive ? (

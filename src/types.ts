@@ -65,6 +65,7 @@ export interface User {
   avatar?: string;
   updatedAt?: string;
   jiraUserKey?: string;
+  timezone?: string;
 }
 
 export interface Group {
@@ -74,6 +75,7 @@ export interface Group {
   memberUserIds: string[];
   createdAt: string;
   updatedAt?: string;
+  sourceTimezone?: string;
 }
 
 export interface Project {
@@ -84,6 +86,7 @@ export interface Project {
   isActive: boolean;
   createdAt: string;
   updatedAt?: string;
+  sourceTimezone?: string;
 }
 
 export interface AttendanceRecord {
@@ -105,6 +108,7 @@ export interface AttendanceRecord {
   notes?: string;
   createdAt: string;
   updatedAt?: string;
+  sourceTimezone?: string;
 }
 
 export interface UserSession {
@@ -116,6 +120,8 @@ export interface UserSession {
   device: string;
   loginAt: string;
   lastActiveAt: string;
+  loginAtIso?: string;
+  lastActiveAtIso?: string;
   isActive: boolean;
 }
 

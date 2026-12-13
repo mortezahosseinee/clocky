@@ -15,9 +15,11 @@ import {
   getTodayJalali,
   getCurrentJalaliParts,
   calculateFullDurationMinutes,
+  getCurrentTimeHHMMSS,
   PERSIAN_MONTHS,
   ENGLISH_MONTH_EQUIVALENTS,
 } from "./jalali";
+import { getActiveTimezone, setActiveTimezone } from "./timezone";
 import { parseDeviceAndBrowser } from "./deviceAndIp";
 
 const STORAGE_KEYS = {
@@ -388,6 +390,7 @@ export const StorageService = {
             ...lu,
             ...su,
             avatar: su.avatar || lu.avatar,
+            timezone: su.timezone || lu.timezone,
             mustChangePassword: Boolean(su.mustChangePassword),
             passwordHash: su.passwordHash || lu.passwordHash,
           };
@@ -407,6 +410,16 @@ export const StorageService = {
           }
         }
         localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(mergedUsers));
+        const curUid = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
+        if (curUid) {
+          const activeUserObj = mergedUsers.find((u: User) => u.id === curUid);
+          if (activeUserObj && activeUserObj.timezone) {
+            const existingUserTz = localStorage.getItem(`app_timezone_${curUid}`);
+            if (existingUserTz !== activeUserObj.timezone) {
+              setActiveTimezone(activeUserObj.timezone, curUid);
+            }
+          }
+        }
         hasUpdated = true;
       }
 
@@ -519,6 +532,7 @@ export const StorageService = {
               endDate: sa.endDate || la?.endDate || sa.startDate || sa.date,
               leaveTypeId: sa.leaveTypeId || la?.leaveTypeId,
               specialWorkTypeId: sa.specialWorkTypeId || la?.specialWorkTypeId,
+              sourceTimezone: sa.sourceTimezone || la?.sourceTimezone,
             };
           });
         for (const la of localAtt) {
@@ -1355,6 +1369,7 @@ export const StorageService = {
       startDate: record.startDate || record.date || getTodayJalali(),
       endDate:
         record.endDate || record.startDate || record.date || getTodayJalali(),
+      sourceTimezone: record.sourceTimezone || getActiveTimezone(),
       updatedAt: new Date().toISOString(),
     };
     const idx = records.findIndex((r) => r.id === record.id);
@@ -1558,6 +1573,8 @@ export const StorageService = {
     const clientIp = ip || "192.168.1.100";
     const device = parsed.displayTitleFa;
 
+    const nowIso = new Date().toISOString();
+    const nowTimeStr = getCurrentTimeHHMMSS();
     const newSession: UserSession = {
       id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       userId: user.id,
@@ -1565,8 +1582,10 @@ export const StorageService = {
       ip: clientIp,
       userAgent,
       device,
-      loginAt: new Date().toLocaleTimeString("fa-IR") + " " + getTodayJalali(),
-      lastActiveAt: new Date().toLocaleTimeString("fa-IR"),
+      loginAt: nowTimeStr + " " + getTodayJalali(),
+      lastActiveAt: nowTimeStr,
+      loginAtIso: nowIso,
+      lastActiveAtIso: nowIso,
       isActive: true,
     };
 
@@ -1790,6 +1809,9 @@ export const StorageService = {
 
   setCurrentUser(user: User, clientIp?: string) {
     localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, user.id);
+    if (user.timezone) {
+      setActiveTimezone(user.timezone, user.id);
+    }
     user.lastLoginAt = new Date().toISOString();
     this.saveUser(user);
     this.createSession(user, clientIp);
@@ -1913,7 +1935,7 @@ export const StorageService = {
       monthTitleFa,
       monthTitleEn,
       dateCreated:
-        getTodayJalali() + " " + new Date().toLocaleTimeString("fa-IR"),
+        getTodayJalali() + " " + getCurrentTimeHHMMSS(),
       recordsCount: records.filter((r) =>
         (r.startDate || r.date || "").startsWith(
           `${nowParts.year}/${String(nowParts.month).padStart(2, "0")}`,

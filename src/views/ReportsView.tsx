@@ -10,7 +10,8 @@ import {
   formatMinutes,
   getTodayJalali,
   toPersianDigits,
-  formatDateWithWeekday
+  formatDateWithWeekday,
+  getRecordInTimezone
 } from '../utils/jalali';
 import {
   FileSpreadsheet,
@@ -149,6 +150,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
   // "در خروجی گزارش ها ستون تاریخ شروع ساعت شروع و تاریخ پایان ساعت پایان لازمه"
   const filteredAndSortedRecords = useMemo(() => {
     return allRecords
+      .map(r => {
+        const z = getRecordInTimezone(r);
+        return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+      })
       .filter(r => {
         if (!selectedUserIds.includes(r.userId)) return false;
         const recStartDate = r.startDate || r.date || '';

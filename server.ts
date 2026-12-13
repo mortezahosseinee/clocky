@@ -220,6 +220,7 @@ app.get("/api/sync", async (req, res) => {
           lastLoginAt: r.last_login_at,
           avatar: r.avatar || undefined,
           updatedAt: r.updated_at_iso || undefined,
+          timezone: r.timezone || undefined,
         }));
 
         const groups = groupsRes.rows
@@ -235,6 +236,7 @@ app.get("/api/sync", async (req, res) => {
                 : [],
             createdAt: r.created_at,
             updatedAt: r.updated_at_iso || undefined,
+            sourceTimezone: r.source_timezone || undefined,
           }));
 
         const projects = projectsRes.rows
@@ -251,6 +253,7 @@ app.get("/api/sync", async (req, res) => {
             isActive: r.is_active !== false,
             createdAt: r.created_at,
             updatedAt: r.updated_at_iso || undefined,
+            sourceTimezone: r.source_timezone || undefined,
           }));
 
         const attendance = attRes.rows
@@ -275,6 +278,7 @@ app.get("/api/sync", async (req, res) => {
             notes: r.notes || undefined,
             createdAt: r.created_at,
             updatedAt: r.updated_at_iso || undefined,
+            sourceTimezone: r.source_timezone || undefined,
           }));
 
         let settings = undefined;
@@ -585,6 +589,9 @@ app.post("/api/sync", async (req, res) => {
     if (pgPool) {
       try {
         if (Array.isArray(mergedUsers)) {
+          await pgPool
+            .query("ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone VARCHAR(64)")
+            .catch(() => {});
           for (const u of mergedUsers) {
             try {
               await pgPool.query(
@@ -592,8 +599,8 @@ app.post("/api/sync", async (req, res) => {
                 INSERT INTO users (
                   id, username, email, first_name, last_name, mobile, job_title, role,
                   group_ids, is_active, is_archived, must_change_password, temporary_password_expiry,
-                  password_hash, created_at, avatar, updated_at_iso
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17)
+                  password_hash, created_at, avatar, updated_at_iso, timezone
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17, $18)
                 ON CONFLICT (id) DO UPDATE SET
                   username = EXCLUDED.username,
                   email = EXCLUDED.email,
@@ -621,7 +628,8 @@ app.post("/api/sync", async (req, res) => {
                     ELSE users.password_hash
                   END,
                   avatar = COALESCE(EXCLUDED.avatar, users.avatar),
-                  updated_at_iso = COALESCE(EXCLUDED.updated_at_iso, users.updated_at_iso);
+                  updated_at_iso = COALESCE(EXCLUDED.updated_at_iso, users.updated_at_iso),
+                  timezone = COALESCE(EXCLUDED.timezone, users.timezone);
               `,
                 [
                   u.id,
@@ -643,6 +651,7 @@ app.post("/api/sync", async (req, res) => {
                   u.createdAt || "1405/07/16",
                   u.avatar || null,
                   u.updatedAt || null,
+                  u.timezone || null,
                 ],
               );
             } catch (uErr: any) {
@@ -670,7 +679,8 @@ app.post("/api/sync", async (req, res) => {
                         ELSE users.password_hash
                       END,
                       avatar = COALESCE($14, users.avatar),
-                      updated_at_iso = COALESCE($15, users.updated_at_iso)
+                      updated_at_iso = COALESCE($15, users.updated_at_iso),
+                      timezone = COALESCE($16, users.timezone)
                     WHERE username = $1;
                   `,
                     [
@@ -691,6 +701,7 @@ app.post("/api/sync", async (req, res) => {
                       u.passwordHash || "Employee@2026",
                       u.avatar || null,
                       u.updatedAt || null,
+                      u.timezone || null,
                     ],
                   );
                 } catch {}
@@ -782,6 +793,12 @@ app.post("/api/sync", async (req, res) => {
 
         const validProjectIdSet = new Set(mergedProjects.map((p: any) => p.id));
 
+        await pgPool
+          .query(
+            "ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS source_timezone VARCHAR(64)",
+          )
+          .catch(() => {});
+
         for (const a of mergedAttendance) {
           try {
             const safeProjectId =
@@ -793,8 +810,8 @@ app.post("/api/sync", async (req, res) => {
               INSERT INTO attendance_records (
                 id, user_id, type, project_id, date, start_date, end_date, gregorian_date,
                 start_time, end_time, duration_minutes, leave_type, leave_type_id,
-                special_work_type, special_work_type_id, mission_destination, notes, created_at, updated_at_iso
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                special_work_type, special_work_type_id, mission_destination, notes, created_at, updated_at_iso, source_timezone
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
               ON CONFLICT (id) DO UPDATE SET
                 user_id = EXCLUDED.user_id,
                 type = EXCLUDED.type,
@@ -812,7 +829,8 @@ app.post("/api/sync", async (req, res) => {
                 special_work_type_id = EXCLUDED.special_work_type_id,
                 mission_destination = EXCLUDED.mission_destination,
                 notes = EXCLUDED.notes,
-                updated_at_iso = COALESCE(EXCLUDED.updated_at_iso, attendance_records.updated_at_iso);
+                updated_at_iso = COALESCE(EXCLUDED.updated_at_iso, attendance_records.updated_at_iso),
+                source_timezone = COALESCE(EXCLUDED.source_timezone, attendance_records.source_timezone);
             `,
               [
                 a.id,
@@ -834,6 +852,7 @@ app.post("/api/sync", async (req, res) => {
                 a.notes || null,
                 a.createdAt || "1405/07/16",
                 a.updatedAt || null,
+                a.sourceTimezone || null,
               ],
             );
           } catch {}
@@ -1346,6 +1365,7 @@ app.post("/api/login", async (req, res) => {
           lastLoginAt: r.last_login_at,
           avatar: r.avatar || undefined,
           updatedAt: r.updated_at_iso || undefined,
+          timezone: r.timezone || undefined,
         }));
       } catch {}
     }

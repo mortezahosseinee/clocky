@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { User, ChatMessage } from '../types';
 import { Language, translations } from '../utils/translations';
 import { StorageService } from '../utils/storage';
-import { toPersianDigits, getTodayJalali } from '../utils/jalali';
+import { toPersianDigits, getTodayJalali, formatTimeOnlyInTimezone } from '../utils/jalali';
 import { UserAvatar } from '../components/UserAvatar';
 import {
   Send,
@@ -554,7 +554,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ user, lang }) => {
                       const last = getLastMessageInfo('channel:general');
                       return last ? (
                         <span className="text-[10px] text-slate-400 font-b-mitra font-time">
-                          {toPersianDigits(last.timestampFa)}
+                          {last.timestamp ? formatTimeOnlyInTimezone(last.timestamp, isPersian) : toPersianDigits(last.timestampFa)}
                         </span>
                       ) : null;
                     })()}
@@ -628,7 +628,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ user, lang }) => {
                       </span>
                       {lastMsg && (
                         <span className="text-[10px] text-slate-400 font-b-mitra font-time">
-                          {toPersianDigits(lastMsg.timestampFa)}
+                          {lastMsg.timestamp ? formatTimeOnlyInTimezone(lastMsg.timestamp, isPersian) : toPersianDigits(lastMsg.timestampFa)}
                         </span>
                       )}
                     </div>
@@ -870,7 +870,7 @@ export const MessengerView: React.FC<MessengerViewProps> = ({ user, lang }) => {
                         <div className={`flex items-center justify-end gap-1.5 mt-1 text-[10px] ${
                           isMine ? 'text-blue-100' : 'text-slate-400 font-b-mitra'
                         }`}>
-                          <span className="font-b-mitra font-time">{toPersianDigits(msg.timestampFa)}</span>
+                          <span className="font-b-mitra font-time">{msg.timestamp ? formatTimeOnlyInTimezone(msg.timestamp, isPersian) : toPersianDigits(msg.timestampFa)}</span>
                           {isMine && (
                             <span className="flex items-center">
                               {msg.status === 'read' ? (

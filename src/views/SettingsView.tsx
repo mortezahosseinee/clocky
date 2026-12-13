@@ -4,6 +4,23 @@ import { translations, Language } from '../utils/translations';
 import { StorageService } from '../utils/storage';
 import { EDITABLE_UI_TITLES } from '../utils/customTitles';
 import {
+  CURATED_TIMEZONES,
+  getAllAvailableTimeZones,
+  getActiveTimezone,
+  setActiveTimezone,
+  resolveTimeZoneInput,
+  getTimeZoneDisplayLabel,
+  getTimeZoneOffsetMinutes,
+  formatOffsetMinutes,
+  getBrowserDefaultTimeZone
+} from '../utils/timezone';
+import {
+  getTodayJalali,
+  getCurrentTimeHHMMSS,
+  formatDateWithWeekday,
+  toPersianDigits
+} from '../utils/jalali';
+import {
   Settings,
   Palette,
   Save,
@@ -25,7 +42,9 @@ import {
   Sun,
   Moon,
   Sparkles,
-  Check
+  Check,
+  Globe,
+  Search
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -93,6 +112,112 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, lang }) => {
   });
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<'theme' | 'general'>('theme');
+
+  // Timezone Preference - Accessible by every user
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(() => getActiveTimezone());
+  const [tzQuery, setTzQuery] = useState<string>('');
+  const [isTzDropdownOpen, setIsTzDropdownOpen] = useState<boolean>(false);
+  const [tzError, setTzError] = useState<string | null>(null);
+  const [tzSavedMsg, setTzSavedMsg] = useState<boolean>(false);
+  const [livePreviewTick, setLivePreviewTick] = useState<number>(() => Date.now());
+  const tzContainerRef = useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const timer = setInterval(() => setLivePreviewTick(Date.now()), 1000);
+    const onTzChanged = (e: any) => {
+      if (e?.detail?.timezone) {
+        setSelectedTimezone(e.detail.timezone);
+      } else {
+        setSelectedTimezone(getActiveTimezone());
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (tzContainerRef.current && !tzContainerRef.current.contains(e.target as Node)) {
+        setIsTzDropdownOpen(false);
+      }
+    };
+    window.addEventListener('app_timezone_changed', onTzChanged);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('app_timezone_changed', onTzChanged);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, []);
+
+  const allTimezoneItems = React.useMemo(() => {
+    const allIds = getAllAvailableTimeZones();
+    const curatedIds = new Set(CURATED_TIMEZONES.map(c => c.id));
+    const list = CURATED_TIMEZONES.map(c => ({
+      id: c.id,
+      labelFa: c.labelFa,
+      labelEn: c.labelEn,
+      keywords: `${c.id} ${c.labelFa} ${c.labelEn} ${c.keywords}`.toLowerCase()
+    }));
+    for (const id of allIds) {
+      if (!curatedIds.has(id)) {
+        list.push({
+          id,
+          labelFa: id.replace(/_/g, ' '),
+          labelEn: id.replace(/_/g, ' '),
+          keywords: id.toLowerCase().replace(/_/g, ' ') + ' ' + id.toLowerCase()
+        });
+      }
+    }
+    return list;
+  }, []);
+
+  const filteredTimezones = React.useMemo(() => {
+    const q = tzQuery.trim().toLowerCase();
+    if (!q) return allTimezoneItems.slice(0, 80);
+    return allTimezoneItems.filter(item => item.keywords.includes(q)).slice(0, 80);
+  }, [tzQuery, allTimezoneItems]);
+
+  const applyTimezoneSelection = (rawTz: string | null) => {
+    setTzError(null);
+    if (rawTz === null) {
+      const sysTz = setActiveTimezone(null, user.id);
+      setSelectedTimezone(sysTz);
+      const latestUser = StorageService.getUserById(user.id) || user;
+      StorageService.saveUser({
+        ...latestUser,
+        timezone: undefined,
+        updatedAt: new Date().toISOString()
+      });
+      setTzQuery('');
+      setIsTzDropdownOpen(false);
+      setTzSavedMsg(true);
+      setTimeout(() => setTzSavedMsg(false), 3000);
+      return;
+    }
+
+    const resolved = resolveTimeZoneInput(rawTz);
+    if (!resolved) {
+      setTzError(
+        isPersian
+          ? 'منطقه زمانی وارد شده معتبر نیست. مثال معتبر: Asia/Tehran، Europe/London یا +03:30'
+          : 'Invalid timezone. Try Asia/Tehran, Europe/London, UTC, or +03:30'
+      );
+      return;
+    }
+    const applied = setActiveTimezone(resolved, user.id);
+    setSelectedTimezone(applied);
+    const latestUser = StorageService.getUserById(user.id) || user;
+    StorageService.saveUser({
+      ...latestUser,
+      timezone: applied,
+      updatedAt: new Date().toISOString()
+    });
+    setTzQuery('');
+    setIsTzDropdownOpen(false);
+    setTzSavedMsg(true);
+    setTimeout(() => setTzSavedMsg(false), 3000);
+  };
+
+  const activeTzInfo = getTimeZoneDisplayLabel(selectedTimezone, isPersian);
+  const browserDefaultTz = getBrowserDefaultTimeZone();
+  const previewJalali = getTodayJalali(selectedTimezone);
+  const previewTime = getCurrentTimeHHMMSS(selectedTimezone);
 
   const handleThemeChange = (mode: 'light' | 'dark') => {
     setThemeMode(mode);
@@ -254,8 +379,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, lang }) => {
                     ? 'شخصی‌سازی پوسته و تم نرم‌افزار، نام و لوگوی سازمان، عناوین و زیرعناوین و انواع کارکرد و مرخصی'
                     : 'Personalize theme (Dark/Light mode), corporate branding, titles, and work types')
                 : (isPersian
-                    ? 'تنظیمات شخصی‌سازی پوسته و تم نرم‌افزار (حالت روشن / حالت تاریک)'
-                    : 'Personalize software theme mode (Light / Dark mode)')}
+                    ? 'تنظیمات شخصی‌سازی پوسته (حالت روشن / تاریک) و منطقه زمانی (Timezone) کل نرم‌افزار'
+                    : 'Personalize software theme mode (Light / Dark) and global application timezone')}
             </p>
           </div>
         </div>
@@ -387,6 +512,245 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ user, lang }) => {
             </div>
           </button>
         </div>
+      </div>
+
+      {/* SECTION: Application Timezone (Accessible to every user) */}
+      <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <h3 className="font-bold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Globe className="w-4 h-4 text-blue-600" />
+            <span>{isPersian ? 'منطقه زمانی کل نرم‌افزار (Timezone)' : 'Application Timezone'}</span>
+          </h3>
+          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono" dir="ltr">
+            {selectedTimezone} ({activeTzInfo.offset})
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-500 dark:text-slate-400 font-b-nazanin leading-relaxed">
+          {isPersian
+            ? 'با جستجو یا تایپ نام شهر، کشور، شناسه منطقه زمانی (مانند Asia/Tehran یا Europe/London) یا اختلاف ساعت (مانند +03:30)، کل ساعت‌ها و تاریخ‌های سامانه را به زمان همان منطقه تغییر دهید.'
+            : 'Search or type any city, IANA timezone (e.g. Europe/London, America/New_York) or UTC offset (e.g. +03:30) to adjust all dates and clocks across the app.'}
+        </p>
+
+        {/* Live Zoned Clock Preview */}
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-b-nazanin">
+              {isPersian ? 'منطقه زمانی فعال شما:' : 'Active Timezone:'}{' '}
+              <span className="font-bold text-slate-800 dark:text-slate-100">{activeTzInfo.name}</span>
+            </div>
+            <div className="text-xs font-bold text-slate-700 dark:text-slate-200 font-b-nazanin">
+              {formatDateWithWeekday(previewJalali)}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xs flex items-center gap-2" dir="ltr">
+              <Clock className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100">
+                {isPersian ? toPersianDigits(previewTime) : previewTime}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400 border-l border-slate-200 dark:border-slate-700 pl-2">
+                {activeTzInfo.offset}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => applyTimezoneSelection(null)}
+              className="px-3 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+              title={isPersian ? `بازنشانی به پیش‌فرض سیستم (${browserDefaultTz})` : `Reset to system default (${browserDefaultTz})`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{isPersian ? 'پیش‌فرض سیستم' : 'System Default'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Searchable / Typeable Timezone Combobox */}
+        <div className="relative" ref={tzContainerRef}>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
+              <input
+                type="text"
+                value={tzQuery}
+                onFocus={() => setIsTzDropdownOpen(true)}
+                onChange={e => {
+                  setTzQuery(e.target.value);
+                  setTzError(null);
+                  setIsTzDropdownOpen(true);
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (tzQuery.trim()) {
+                      const direct = resolveTimeZoneInput(tzQuery.trim());
+                      if (direct) {
+                        applyTimezoneSelection(direct);
+                      } else if (filteredTimezones.length > 0) {
+                        applyTimezoneSelection(filteredTimezones[0].id);
+                      } else {
+                        applyTimezoneSelection(tzQuery.trim());
+                      }
+                    }
+                  }
+                }}
+                placeholder={
+                  isPersian
+                    ? 'جستجو یا تایپ منطقه زمانی (مثلاً: تهران، لندن، برلین، America/New_York یا +03:30)...'
+                    : 'Search or type timezone (e.g. Tehran, London, America/New_York, +03:30)...'
+                }
+                className="w-full pr-9 pl-9 py-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+              />
+              {tzQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTzQuery('');
+                    setTzError(null);
+                  }}
+                  className="absolute left-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (tzQuery.trim()) {
+                  const direct = resolveTimeZoneInput(tzQuery.trim());
+                  if (direct) {
+                    applyTimezoneSelection(direct);
+                  } else if (filteredTimezones.length === 1) {
+                    applyTimezoneSelection(filteredTimezones[0].id);
+                  } else {
+                    applyTimezoneSelection(tzQuery.trim());
+                  }
+                } else {
+                  setIsTzDropdownOpen(!isTzDropdownOpen);
+                }
+              }}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
+            >
+              {tzQuery.trim()
+                ? (isPersian ? 'اعمال منطقه زمانی' : 'Apply Timezone')
+                : (isPersian ? 'مشاهده لیست مناطق' : 'Browse Timezones')}
+            </button>
+          </div>
+
+          {/* Searchable Dropdown List */}
+          {isTzDropdownOpen && (
+            <div className="absolute left-0 right-0 mt-1.5 z-50 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+              {tzQuery.trim() && resolveTimeZoneInput(tzQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => applyTimezoneSelection(tzQuery.trim())}
+                  className="w-full px-4 py-2.5 text-right hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 bg-blue-50/40 dark:bg-blue-950/30 cursor-pointer"
+                >
+                  <div className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                    {isPersian ? `اعمال مستقیم: "${tzQuery.trim()}"` : `Apply direct: "${tzQuery.trim()}"`}
+                  </div>
+                  <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400" dir="ltr">
+                    {resolveTimeZoneInput(tzQuery.trim())}
+                  </span>
+                </button>
+              )}
+
+              {filteredTimezones.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-400 font-b-nazanin">
+                  {isPersian
+                    ? 'نتیجه‌ای یافت نشد. می‌توانید یک نام استاندارد IANA (مثل Asia/Tehran) یا اختلاف ساعت (مثل +03:30) تایپ و اعمال کنید.'
+                    : 'No matches found. You can type a valid IANA zone or offset like +03:30.'}
+                </div>
+              ) : (
+                filteredTimezones.map(item => {
+                  const isSelected = item.id === selectedTimezone;
+                  const offsetStr = formatOffsetMinutes(getTimeZoneOffsetMinutes(item.id, livePreviewTick));
+                  const localTimeStr = getCurrentTimeHHMMSS(item.id).slice(0, 5);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => applyTimezoneSelection(item.id)}
+                      className={`w-full px-4 py-2.5 text-right flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">
+                          {isPersian ? item.labelFa : item.labelEn}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400 truncate" dir="ltr">
+                          {item.id}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0" dir="ltr">
+                        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          {isPersian ? toPersianDigits(localTimeStr) : localTimeStr}
+                        </span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {offsetStr}
+                        </span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Quick Preset Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 ml-1">
+            {isPersian ? 'انتخاب سریع:' : 'Quick select:'}
+          </span>
+          {[
+            { id: 'Asia/Tehran', fa: 'تهران', en: 'Tehran' },
+            { id: 'UTC', fa: 'UTC جهانی', en: 'UTC' },
+            { id: 'Asia/Dubai', fa: 'دبی', en: 'Dubai' },
+            { id: 'Europe/Istanbul', fa: 'استانبول', en: 'Istanbul' },
+            { id: 'Europe/London', fa: 'لندن', en: 'London' },
+            { id: 'Europe/Berlin', fa: 'برلین', en: 'Berlin' },
+            { id: 'America/New_York', fa: 'نیویورک', en: 'New York' },
+            { id: 'America/Toronto', fa: 'تورنتو', en: 'Toronto' }
+          ].map(p => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => applyTimezoneSelection(p.id)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                selectedTimezone === p.id
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              {isPersian ? p.fa : p.en}
+            </button>
+          ))}
+        </div>
+
+        {tzError && (
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-xl">
+            {tzError}
+          </div>
+        )}
+
+        {tzSavedMsg && (
+          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold rounded-xl flex items-center gap-2 animate-in fade-in">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {isPersian
+                ? `منطقه زمانی به ${selectedTimezone} (${activeTzInfo.offset}) تغییر یافت و کل ساعت‌ها و تاریخ‌های برنامه به‌روزرسانی شدند.`
+                : `Timezone updated to ${selectedTimezone} (${activeTzInfo.offset}) across the entire application.`}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Admin-only System Configuration Sections */}

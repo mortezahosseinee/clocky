@@ -355,7 +355,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   activeTab === 'settings' ? 'text-blue-100' : 'text-slate-400 font-b-nazanin'
                 }`}
               >
-                {isPersian ? 'تم روشن / دارک مود' : 'Light / Dark Mode'}
+                {isPersian ? 'تم، منطقه زمانی و تنظیمات' : 'Theme & Timezone'}
               </div>
             </div>
           </div>
