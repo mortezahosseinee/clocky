@@ -502,16 +502,21 @@ export const LiveWorkTrackerCard: React.FC<LiveWorkTrackerCardProps> = ({
 
           {/* Center Digital Stopwatch Display in B Mitra Font & Persian Digits */}
           <div
-            className={`flex flex-col items-center justify-center px-6 py-2.5 rounded-xl border ${
+            className={`flex flex-col items-center justify-center w-52 sm:w-56 shrink-0 px-4 py-2.5 rounded-xl border ${
               timerRunning
                 ? 'bg-black/30 border-emerald-500/30 text-white'
                 : 'bg-slate-50 border-slate-200 text-slate-900'
             }`}
+            style={{ fontVariantNumeric: 'tabular-nums' }}
           >
             <span className="text-[10px] uppercase font-bold tracking-wider opacity-70 mb-0.5 font-b-nazanin">
               {isPersian ? 'مدت زمان سپری شده' : 'Elapsed Time'}
             </span>
-            <div className="text-3xl sm:text-4xl font-b-mitra font-time font-bold tracking-widest" dir="ltr">
+            <div
+              className="w-full text-center text-3xl sm:text-4xl font-b-mitra font-time font-bold tracking-widest tabular-nums whitespace-nowrap"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+              dir="ltr"
+            >
               {formatStopwatchPersian(secondsElapsed)}
             </div>
           </div>

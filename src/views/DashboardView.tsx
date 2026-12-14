@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { User, AttendanceRecord, Project, WorkRecordType } from '../types';
 import { translations, Language } from '../utils/translations';
 import { StorageService, getCustomTypeTitle } from '../utils/storage';
-import { formatMinutes, getCurrentJalaliParts, getTodayJalali, toPersianDigits, calculateFullDurationMinutes, formatDateWithWeekday, getRecordInTimezone } from '../utils/jalali';
+import { formatMinutes, getCurrentJalaliParts, getTodayJalali, getDaysInJalaliMonth, calculateWorkDeficitSummary, toPersianDigits, calculateFullDurationMinutes, formatDateWithWeekday, getRecordInTimezone } from '../utils/jalali';
 import { getActiveTimezone } from '../utils/timezone';
 import { exportTableToPdfPrint, exportTableToExcel, ExportColumn } from '../utils/export';
 import { PersianDatePicker } from '../components/PersianDatePicker';
@@ -23,6 +23,7 @@ import {
   ArrowUpDown,
   Play,
   Square,
+  AlertCircle,
   Timer,
   CheckCircle2,
   FileSpreadsheet
@@ -63,10 +64,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [projectsList, isAdmin, user.groupIds]);
 
   // Sync latest projects and records from server on mount & dynamically
+  const [settings, setSettings] = useState(() => StorageService.getSettings());
   useEffect(() => {
     const handleSync = () => {
       setProjectsList(StorageService.getProjects());
       setRecordsList(StorageService.getAttendanceRecords());
+      setSettings(StorageService.getSettings());
     };
     window.addEventListener('app_storage_synced', handleSync);
     window.addEventListener('storage', handleSync);
@@ -77,14 +80,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, [user.id]);
 
-  // Time and project filters for everyone
-  const [filterStartDate, setFilterStartDate] = useState('');
-  const [filterEndDate, setFilterEndDate] = useState('');
-  const [filterProjectId, setFilterProjectId] = useState<string>('all');
-  const [quickPeriod, setQuickPeriod] = useState<'thisMonth' | 'lastMonth' | 'all' | 'custom'>('all');
+  // Default filter: current Jalali month & the user's top-logged project in that range
+  const defaultMonthYm = `${jalaliParts.year}/${String(jalaliParts.month).padStart(2, '0')}`;
+  const defaultMonthStart = `${defaultMonthYm}/01`;
+  const defaultMonthEnd = `${defaultMonthYm}/${String(getDaysInJalaliMonth(jalaliParts.year, jalaliParts.month)).padStart(2, '0')}`;
+
+  const [filterStartDate, setFilterStartDate] = useState(defaultMonthStart);
+  const [filterEndDate, setFilterEndDate] = useState(defaultMonthEnd);
+  const [quickPeriod, setQuickPeriod] = useState<'thisMonth' | 'lastMonth' | 'all' | 'custom'>('thisMonth');
+  const [projectSelectionManual, setProjectSelectionManual] = useState(false);
+
+  const myRecordsInTimezone = useMemo(() => {
+    return recordsList
+      .filter(r => r.userId === user.id)
+      .map(r => {
+        const z = getRecordInTimezone(r);
+        return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+      });
+  }, [recordsList, user.id]);
+
+  const topProjectForSelectedRange = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const r of myRecordsInTimezone) {
+      const rDate = r.startDate || r.date || '';
+      if (filterStartDate && rDate < filterStartDate) continue;
+      if (filterEndDate && rDate > filterEndDate) continue;
+      if (!r.projectId) continue;
+      totals.set(r.projectId, (totals.get(r.projectId) || 0) + (r.durationMinutes || 0));
+    }
+    let bestId = 'all';
+    let bestMins = 0;
+    totals.forEach((mins, pid) => {
+      if (mins > bestMins) {
+        bestMins = mins;
+        bestId = pid;
+      }
+    });
+    return bestId;
+  }, [myRecordsInTimezone, filterStartDate, filterEndDate]);
+
+  const [filterProjectId, setFilterProjectId] = useState<string>(() => {
+    const totals = new Map<string, number>();
+    for (const r of StorageService.getAttendanceRecords()) {
+      if (r.userId !== user.id || !r.projectId) continue;
+      const rDate = getRecordInTimezone(r).startDate || r.date || '';
+      if (rDate < defaultMonthStart || rDate > defaultMonthEnd) continue;
+      totals.set(r.projectId, (totals.get(r.projectId) || 0) + (r.durationMinutes || 0));
+    }
+    let bestId = 'all';
+    let bestMins = 0;
+    totals.forEach((mins, pid) => {
+      if (mins > bestMins) {
+        bestMins = mins;
+        bestId = pid;
+      }
+    });
+    return bestId;
+  });
+
+  useEffect(() => {
+    if (!projectSelectionManual) {
+      setFilterProjectId(topProjectForSelectedRange);
+    }
+  }, [topProjectForSelectedRange, projectSelectionManual]);
+
+  const [showOnlyDeficitDays, setShowOnlyDeficitDays] = useState(false);
+
+  const myDeficitSummary = useMemo(() => {
+    return calculateWorkDeficitSummary(
+      myRecordsInTimezone,
+      filterStartDate,
+      filterEndDate,
+      settings,
+      today
+    );
+  }, [myRecordsInTimezone, filterStartDate, filterEndDate, settings, today]);
 
   // Inline Quick Add Record Modal State
-  const settings = StorageService.getSettings();
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddType, setQuickAddType] = useState<WorkRecordType>('regular');
   const [qStartDate, setQStartDate] = useState(today);
@@ -220,10 +292,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Handle quick period switch
   const handleQuickPeriodChange = (period: 'thisMonth' | 'lastMonth' | 'all' | 'custom') => {
     setQuickPeriod(period);
+    setProjectSelectionManual(false);
     if (period === 'thisMonth') {
       const ym = `${jalaliParts.year}/${String(jalaliParts.month).padStart(2, '0')}`;
+      const dim = getDaysInJalaliMonth(jalaliParts.year, jalaliParts.month);
       setFilterStartDate(`${ym}/01`);
-      setFilterEndDate(`${ym}/31`);
+      setFilterEndDate(`${ym}/${String(dim).padStart(2, '0')}`);
     } else if (period === 'lastMonth') {
       let prevM = jalaliParts.month - 1;
       let prevY = jalaliParts.year;
@@ -232,8 +306,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         prevY -= 1;
       }
       const ym = `${prevY}/${String(prevM).padStart(2, '0')}`;
+      const dim = getDaysInJalaliMonth(prevY, prevM);
       setFilterStartDate(`${ym}/01`);
-      setFilterEndDate(`${ym}/31`);
+      setFilterEndDate(`${ym}/${String(dim).padStart(2, '0')}`);
     } else if (period === 'all') {
       setFilterStartDate('');
       setFilterEndDate('');
@@ -546,6 +621,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onChange={val => {
                 setFilterStartDate(val);
                 setQuickPeriod('custom');
+                setProjectSelectionManual(false);
               }}
               isPersian={isPersian}
             />
@@ -559,6 +635,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onChange={val => {
                 setFilterEndDate(val);
                 setQuickPeriod('custom');
+                setProjectSelectionManual(false);
               }}
               isPersian={isPersian}
             />
@@ -572,7 +649,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="relative">
               <select
                 value={filterProjectId}
-                onChange={e => setFilterProjectId(e.target.value)}
+                onChange={e => {
+                  setFilterProjectId(e.target.value);
+                  setProjectSelectionManual(true);
+                }}
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
               >
                 <option value="all">{isPersian ? 'کلیه پروژه‌ها' : 'All Projects'}</option>
@@ -594,6 +674,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   setFilterEndDate('');
                   setFilterProjectId('all');
                   setQuickPeriod('all');
+                  setProjectSelectionManual(true);
                 }}
                 className="px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-xl border border-rose-200 flex items-center gap-1 transition-colors cursor-pointer"
               >
@@ -624,7 +705,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       />
 
       {/* KPI Cards based on filtered data */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Total regular work */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
           <div className="flex items-center justify-between">
@@ -702,6 +783,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-1 text-[11px] text-slate-400 font-b-nazanin">
             {isPersian ? 'مجموع کل کارکرد، ماموریت و مرخصی' : 'Sum of all categories'}
+          </div>
+        </div>
+
+        {/* Range Work Deficit Card */}
+        <div className={`bg-white p-5 rounded-2xl border shadow-xs relative overflow-hidden ${myDeficitSummary.deficitMinutes > 0 ? 'border-rose-200' : 'border-emerald-200'}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">
+              {isPersian ? 'کسر کار کل بازه انتخاب‌شده' : 'Selected Range Deficit'}
+            </span>
+            <div className={`p-2 rounded-xl ${myDeficitSummary.deficitMinutes > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
+              <AlertCircle className="w-4 h-4" />
+            </div>
+          </div>
+          <div className={`mt-3 text-lg font-black ${myDeficitSummary.deficitMinutes > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+            {formatMinutes(myDeficitSummary.deficitMinutes, isPersian)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 font-b-nazanin">
+            {isPersian
+              ? `موظف تا امروز: ${formatMinutes(myDeficitSummary.expectedMinutes, true)} (${toPersianDigits(myDeficitSummary.workingDaysCount)} روز) | کل کارکرد شما: ${formatMinutes(myDeficitSummary.workedMinutes, true)}`
+              : `Required: ${formatMinutes(myDeficitSummary.expectedMinutes, false)} (${myDeficitSummary.workingDaysCount}d) | Logged: ${formatMinutes(myDeficitSummary.workedMinutes, false)}`}
           </div>
         </div>
       </div>
@@ -832,6 +933,101 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Daily Work Deficit Breakdown */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-base text-slate-800">
+              {isPersian ? 'وضعیت و کسر کار روزانه در بازه فیلتر' : 'Daily Work Hours & Deficit'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isPersian
+                ? `مبنای موظف هر روز کاری: ${formatMinutes(myDeficitSummary.dailyExpectedMinutes, true)} — محاسبه‌شده تا تاریخ امروز`
+                : `Daily requirement: ${formatMinutes(myDeficitSummary.dailyExpectedMinutes, false)} (calculated up to today)`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOnlyDeficitDays(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                showOnlyDeficitDays
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {showOnlyDeficitDays
+                ? (isPersian ? 'فقط روزهای دارای کسر کار' : 'Only Deficit Days')
+                : (isPersian ? 'نمایش همه روزهای بازه' : 'All Days in Range')}
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto max-h-72 overflow-y-auto">
+          <table className="w-full text-xs text-right">
+            <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+              <tr>
+                <th className="p-3">{isPersian ? 'تاریخ' : 'Date'}</th>
+                <th className="p-3">{isPersian ? 'وضعیت روز' : 'Day Type'}</th>
+                <th className="p-3">{isPersian ? 'ساعت موظف' : 'Required'}</th>
+                <th className="p-3">{isPersian ? 'کارکرد ثبت‌شده' : 'Logged'}</th>
+                <th className="p-3">{isPersian ? 'کسر کار روز' : 'Daily Deficit'}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(() => {
+                const rows = [...myDeficitSummary.dailyBreakdown]
+                  .reverse()
+                  .filter(d => {
+                    if (showOnlyDeficitDays) return d.deficitMinutes > 0;
+                    return d.isWorkingDay || d.workedMinutes > 0;
+                  });
+                if (rows.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-slate-400">
+                        {showOnlyDeficitDays
+                          ? (isPersian ? 'هیچ روز دارای کسر کار در این بازه وجود ندارد.' : 'No deficit days in this range.')
+                          : (isPersian ? 'روزی برای نمایش در بازه تا امروز وجود ندارد.' : 'No days up to today in this range.')}
+                      </td>
+                    </tr>
+                  );
+                }
+                return rows.map(day => (
+                  <tr key={day.date} className="hover:bg-slate-50 transition-colors">
+                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">
+                      {isPersian ? formatDateWithWeekday(day.date) : day.date}
+                    </td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-bold ${
+                          day.isWorkingDay ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+                        }`}
+                      >
+                        {day.isWorkingDay ? (isPersian ? 'روز کاری' : 'Working') : (isPersian ? 'تعطیل' : 'Holiday')}
+                      </span>
+                    </td>
+                    <td className="p-3 font-bold text-slate-600">{formatMinutes(day.expectedMinutes, isPersian)}</td>
+                    <td className="p-3 font-bold text-slate-800">{formatMinutes(day.workedMinutes, isPersian)}</td>
+                    <td className="p-3">
+                      {day.deficitMinutes > 0 ? (
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                          {formatMinutes(day.deficitMinutes, isPersian)}
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700">
+                          {isPersian ? 'تکمیل (۰)' : 'Complete (0)'}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ));
+              })()}
+            </tbody>
+          </table>
         </div>
       </div>
 

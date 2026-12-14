@@ -9,6 +9,7 @@ import {
   getPredefinedDateRanges,
   formatMinutes,
   getTodayJalali,
+  calculateWorkDeficitSummary,
   toPersianDigits,
   formatDateWithWeekday,
   getRecordInTimezone
@@ -50,7 +51,9 @@ type SummarySortColumn =
   | 'leave'
   | 'mission'
   | 'special'
-  | 'total';
+  | 'total'
+  | 'expected'
+  | 'deficit';
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
   const t = translations[lang];
@@ -58,6 +61,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
 
   const jalaliParts = getCurrentJalaliParts();
   const datePresets = getPredefinedDateRanges(jalaliParts);
+  const todayJalali = getTodayJalali();
+  const [settings, setSettings] = useState(() => StorageService.getSettings());
+  const [includeDeficitInReports, setIncludeDeficitInReports] = useState<boolean>(true);
+  const [onlyUsersWithDeficit, setOnlyUsersWithDeficit] = useState<boolean>(false);
 
   const allUsers = StorageService.getUsers(true);
   // "مدیر ارشد سامانه هیچ جا نیاد و به همه چی و همه جا دسترسی داره"
@@ -70,6 +77,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
     const handleSync = () => {
       setAllProjects(StorageService.getProjects());
       setAllRecords(StorageService.getAttendanceRecords());
+      setSettings(StorageService.getSettings());
     };
     window.addEventListener('app_storage_synced', handleSync);
     window.addEventListener('storage', handleSync);
@@ -243,10 +251,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
   // Aggregated summary data (1 row per user)
   // "خروجی تجمیعی هر سطر یک نفر میشه هر ستون (کارکرد اصلی، مرخصی، ماموریت، کارکرد خاص) و ستون اخر مجموع"
   const summaryData = useMemo(() => {
-    return selectedUserIds
+    const rows = selectedUserIds
       .map(uid => {
         const u = allUsers.find(item => item.id === uid);
         const userRecords = filteredAndSortedRecords.filter(r => r.userId === uid);
+        const allUserRecsInTz = allRecords
+          .filter(r => r.userId === uid)
+          .map(r => {
+            const z = getRecordInTimezone(r);
+            return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+          });
+        const deficitInfo = calculateWorkDeficitSummary(allUserRecsInTz, startDate, endDate, settings, todayJalali);
 
         let regular = 0;
         let leave = 0;
@@ -268,10 +283,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
           leaveMinutes: leave,
           missionMinutes: mission,
           specialMinutes: special,
-          totalMinutes: regular + leave + mission + special
+          totalMinutes: regular + leave + mission + special,
+          expectedMinutes: deficitInfo.expectedMinutes,
+          deficitMinutes: deficitInfo.deficitMinutes
         };
-      })
-      .sort((a, b) => {
+      });
+
+    const filteredRows = includeDeficitInReports && onlyUsersWithDeficit
+      ? rows.filter(r => r.deficitMinutes > 0)
+      : rows;
+
+    return filteredRows.sort((a, b) => {
         let diff = 0;
         switch (summarySortField) {
           case 'userName':
@@ -295,10 +317,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
           case 'total':
             diff = a.totalMinutes - b.totalMinutes;
             break;
+          case 'expected':
+            diff = a.expectedMinutes - b.expectedMinutes;
+            break;
+          case 'deficit':
+            diff = a.deficitMinutes - b.deficitMinutes;
+            break;
         }
         return summarySortAsc ? diff : -diff;
       });
-  }, [selectedUserIds, filteredAndSortedRecords, allUsers, summarySortField, summarySortAsc]);
+  }, [selectedUserIds, filteredAndSortedRecords, allRecords, allUsers, summarySortField, summarySortAsc, startDate, endDate, settings, todayJalali, includeDeficitInReports, onlyUsersWithDeficit]);
+
+  const totalDeficitMinutes = useMemo(() => {
+    return summaryData.reduce((acc, row) => acc + row.deficitMinutes, 0);
+  }, [summaryData]);
 
   // Total calculated minutes across all filtered records
   const totalFilteredMinutes = useMemo(() => {
@@ -413,12 +445,30 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
           key: 'totalMinutes',
           width: 18,
           format: min => formatMinutes(min, isPersian)
-        }
+        },
+        ...(includeDeficitInReports
+          ? [
+              {
+                header: isPersian ? 'ساعت موظف بازه' : 'Required Hours',
+                key: 'expectedMinutes',
+                width: 18,
+                format: (min: number) => formatMinutes(min, isPersian)
+              },
+              {
+                header: isPersian ? 'کسر کار' : 'Work Deficit',
+                key: 'deficitMinutes',
+                width: 18,
+                format: (min: number) => formatMinutes(min, isPersian)
+              }
+            ]
+          : [])
       ];
 
       exportTableToPdfPrint(
         isPersian ? 'گزارش تجمیعی کارکرد و تردد پرسنل' : 'Aggregated Staff Attendance Summary',
-        isPersian ? `بازه زمانی: ${startDate} تا ${endDate}` : `Period: ${startDate} to ${endDate}`,
+        isPersian
+          ? `بازه زمانی: ${startDate} تا ${endDate}${includeDeficitInReports ? ` | جمع کسر کار: ${formatMinutes(totalDeficitMinutes, true)}` : ''}`
+          : `Period: ${startDate} to ${endDate}${includeDeficitInReports ? ` | Total Deficit: ${formatMinutes(totalDeficitMinutes, false)}` : ''}`,
         columns,
         summaryData,
         isPersian
@@ -532,7 +582,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
           key: 'totalMinutes',
           width: 20,
           format: min => formatMinutes(min, isPersian)
-        }
+        },
+        ...(includeDeficitInReports
+          ? [
+              {
+                header: isPersian ? 'ساعت موظف بازه' : 'Required Hours',
+                key: 'expectedMinutes',
+                width: 20,
+                format: (min: number) => formatMinutes(min, isPersian)
+              },
+              {
+                header: isPersian ? 'کسر کار' : 'Work Deficit',
+                key: 'deficitMinutes',
+                width: 20,
+                format: (min: number) => formatMinutes(min, isPersian)
+              }
+            ]
+          : [])
       ];
 
       exportTableToExcel(
@@ -804,11 +870,44 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
               </button>
             )}
 
-            <div className="mr-auto ml-auto sm:ml-0 text-xs text-slate-600 font-semibold self-center font-b-nazanin">
-              {isPersian ? 'مجموع ساعات منطبق:' : 'Total Matching Duration:'}{' '}
-              <span className="text-slate-900 font-bold text-sm">
-                {formatMinutes(totalFilteredMinutes, isPersian)}
-              </span>
+            <div className="mr-auto ml-auto sm:ml-0 flex flex-wrap items-center gap-3 text-xs text-slate-600 font-semibold self-center font-b-nazanin">
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeDeficitInReports}
+                  onChange={e => setIncludeDeficitInReports(e.target.checked)}
+                  className="rounded text-rose-600 cursor-pointer"
+                />
+                <span>{isPersian ? 'محاسبه و نمایش کسر کار' : 'Show Work Deficit'}</span>
+              </label>
+
+              {includeDeficitInReports && reportFormat === 'summary' && (
+                <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={onlyUsersWithDeficit}
+                    onChange={e => setOnlyUsersWithDeficit(e.target.checked)}
+                    className="rounded text-rose-600 cursor-pointer"
+                  />
+                  <span>{isPersian ? 'فقط افراد دارای کسر کار' : 'Deficit Only'}</span>
+                </label>
+              )}
+
+              <div>
+                {isPersian ? 'مجموع ساعات منطبق:' : 'Total Matching Duration:'}{' '}
+                <span className="text-slate-900 font-bold text-sm">
+                  {formatMinutes(totalFilteredMinutes, isPersian)}
+                </span>
+              </div>
+
+              {includeDeficitInReports && (
+                <div className="text-rose-600">
+                  {isPersian ? 'جمع کسر کار بازه:' : 'Range Deficit:'}{' '}
+                  <span className="font-bold text-sm">
+                    {formatMinutes(totalDeficitMinutes, isPersian)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1076,6 +1175,29 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
                       <ArrowUpDown className="w-3 h-3 text-slate-400" />
                     </div>
                   </th>
+
+                  {includeDeficitInReports && (
+                    <>
+                      <th
+                        onClick={() => toggleSummarySort('expected')}
+                        className="p-3 cursor-pointer hover:bg-slate-100 transition-colors"
+                      >
+                        <div className="flex items-center gap-1">
+                          <span>{isPersian ? 'موظف بازه' : 'Required'}</span>
+                          <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                        </div>
+                      </th>
+                      <th
+                        onClick={() => toggleSummarySort('deficit')}
+                        className="p-3 cursor-pointer hover:bg-slate-100 transition-colors text-rose-700"
+                      >
+                        <div className="flex items-center gap-1">
+                          <span>{isPersian ? 'کسر کار' : 'Deficit'}</span>
+                          <ArrowUpDown className="w-3 h-3 text-slate-400" />
+                        </div>
+                      </th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-b-nazanin">
@@ -1089,12 +1211,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ user, lang }) => {
                     <td className="p-3 text-indigo-700 font-semibold">{formatMinutes(row.missionMinutes, isPersian)}</td>
                     <td className="p-3 text-rose-700 font-semibold">{formatMinutes(row.specialMinutes, isPersian)}</td>
                     <td className="p-3 font-black text-blue-700 text-sm">{formatMinutes(row.totalMinutes, isPersian)}</td>
+                    {includeDeficitInReports && (
+                      <>
+                        <td className="p-3 text-slate-700 font-semibold">{formatMinutes(row.expectedMinutes, isPersian)}</td>
+                        <td className="p-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-lg text-xs font-bold ${
+                              row.deficitMinutes > 0
+                                ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {formatMinutes(row.deficitMinutes, isPersian)}
+                          </span>
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
 
                 {summaryData.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-400">
+                    <td colSpan={includeDeficitInReports ? 10 : 8} className="p-8 text-center text-slate-400">
                       {isPersian ? 'کاربری برای نمایش انتخاب نشده است.' : 'No users selected.'}
                     </td>
                   </tr>

@@ -69,6 +69,10 @@ const DEFAULT_SETTINGS: SystemSettings = {
   organizationName: "",
   organizationLogo: "",
   customTitles: {},
+  dailyWorkHours: 8,
+  weekendDays: [5],
+  nonWorkingDates: [],
+  customWorkingDates: [],
 };
 
 export function getCustomTypeTitle(
@@ -664,6 +668,19 @@ export const StorageService = {
           ...data.settings,
           aiFlowConfig:
             data.settings.aiFlowConfig || localSettings.aiFlowConfig,
+          dailyWorkHours:
+            typeof data.settings.dailyWorkHours === "number"
+              ? data.settings.dailyWorkHours
+              : localSettings.dailyWorkHours,
+          weekendDays: Array.isArray(data.settings.weekendDays)
+            ? data.settings.weekendDays
+            : localSettings.weekendDays,
+          nonWorkingDates: Array.isArray(data.settings.nonWorkingDates)
+            ? data.settings.nonWorkingDates
+            : localSettings.nonWorkingDates,
+          customWorkingDates: Array.isArray(data.settings.customWorkingDates)
+            ? data.settings.customWorkingDates
+            : localSettings.customWorkingDates,
         };
         localStorage.setItem(
           STORAGE_KEYS.SETTINGS,
@@ -752,6 +769,19 @@ export const StorageService = {
         leaveTypes: parsed.leaveTypes || DEFAULT_SETTINGS.leaveTypes,
         specialWorkTypes:
           parsed.specialWorkTypes || DEFAULT_SETTINGS.specialWorkTypes,
+        dailyWorkHours:
+          typeof parsed.dailyWorkHours === "number" && !isNaN(parsed.dailyWorkHours)
+            ? parsed.dailyWorkHours
+            : DEFAULT_SETTINGS.dailyWorkHours,
+        weekendDays: Array.isArray(parsed.weekendDays)
+          ? parsed.weekendDays
+          : DEFAULT_SETTINGS.weekendDays,
+        nonWorkingDates: Array.isArray(parsed.nonWorkingDates)
+          ? parsed.nonWorkingDates
+          : DEFAULT_SETTINGS.nonWorkingDates,
+        customWorkingDates: Array.isArray(parsed.customWorkingDates)
+          ? parsed.customWorkingDates
+          : DEFAULT_SETTINGS.customWorkingDates,
       };
     } catch {
       return DEFAULT_SETTINGS;

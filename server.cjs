@@ -28126,6 +28126,7 @@ app.get("/api/sync", async (req, res) => {
         const projectsRes = await pgPool.query("SELECT * FROM projects").catch(() => ({ rows: [] }));
         const attRes = await pgPool.query("SELECT * FROM attendance_records").catch(() => ({ rows: [] }));
         await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
+        await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB").catch(() => {});
         const settingsRes = await pgPool.query("SELECT * FROM system_settings WHERE id = 1").catch(() => ({ rows: [] }));
         const reqRes = await pgPool.query("SELECT * FROM registration_requests ORDER BY requested_at DESC").catch(() => ({ rows: [] }));
         const requests = (reqRes.rows || []).map((r) => ({
@@ -28209,6 +28210,17 @@ app.get("/api/sync", async (req, res) => {
           } else if (existingFile.settings?.aiFlowConfig) {
             aiFlowConfig = existingFile.settings.aiFlowConfig;
           }
+          let workScheduleConfig = void 0;
+          if (s.work_schedule_config) {
+            workScheduleConfig = typeof s.work_schedule_config === "string" ? JSON.parse(s.work_schedule_config) : s.work_schedule_config;
+          } else if (existingFile.settings) {
+            workScheduleConfig = {
+              dailyWorkHours: existingFile.settings.dailyWorkHours,
+              weekendDays: existingFile.settings.weekendDays,
+              nonWorkingDates: existingFile.settings.nonWorkingDates,
+              customWorkingDates: existingFile.settings.customWorkingDates
+            };
+          }
           settings = {
             organizationName: s.organization_name || "",
             organizationLogo: s.organization_logo || "",
@@ -28219,7 +28231,13 @@ app.get("/api/sync", async (req, res) => {
             leaveTypes: s.leave_types,
             specialWorkTypes: s.special_work_types,
             blockedIps: s.blocked_ips,
-            aiFlowConfig
+            aiFlowConfig,
+            ...(workScheduleConfig && typeof workScheduleConfig === "object" ? {
+              dailyWorkHours: typeof workScheduleConfig.dailyWorkHours === "number" ? workScheduleConfig.dailyWorkHours : void 0,
+              weekendDays: Array.isArray(workScheduleConfig.weekendDays) ? workScheduleConfig.weekendDays : void 0,
+              nonWorkingDates: Array.isArray(workScheduleConfig.nonWorkingDates) ? workScheduleConfig.nonWorkingDates : void 0,
+              customWorkingDates: Array.isArray(workScheduleConfig.customWorkingDates) ? workScheduleConfig.customWorkingDates : void 0
+            } : {})
           };
         }
         const pgPayload = {
@@ -28640,11 +28658,19 @@ app.post("/api/sync", async (req, res) => {
           const s = payload.settings;
           try {
             await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB").catch(() => {});
+            await pgPool.query("ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB").catch(() => {});
+            const hasScheduleFields = typeof s.dailyWorkHours === "number" || Array.isArray(s.weekendDays) || Array.isArray(s.nonWorkingDates) || Array.isArray(s.customWorkingDates);
+            const schedulePayload = hasScheduleFields ? JSON.stringify({
+              dailyWorkHours: typeof s.dailyWorkHours === "number" ? s.dailyWorkHours : 8,
+              weekendDays: Array.isArray(s.weekendDays) ? s.weekendDays : [5],
+              nonWorkingDates: Array.isArray(s.nonWorkingDates) ? s.nonWorkingDates : [],
+              customWorkingDates: Array.isArray(s.customWorkingDates) ? s.customWorkingDates : []
+            }) : null;
             await pgPool.query(`
               INSERT INTO system_settings (
                 id, organization_name, organization_logo, primary_color, secondary_color,
-                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips, ai_flow_config
-              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb)
+                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips, ai_flow_config, work_schedule_config
+              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb)
               ON CONFLICT (id) DO UPDATE SET
                 organization_name = EXCLUDED.organization_name,
                 organization_logo = EXCLUDED.organization_logo,
@@ -28655,7 +28681,8 @@ app.post("/api/sync", async (req, res) => {
                 leave_types = EXCLUDED.leave_types,
                 special_work_types = EXCLUDED.special_work_types,
                 blocked_ips = EXCLUDED.blocked_ips,
-                ai_flow_config = COALESCE(EXCLUDED.ai_flow_config, system_settings.ai_flow_config);
+                ai_flow_config = COALESCE(EXCLUDED.ai_flow_config, system_settings.ai_flow_config),
+                work_schedule_config = COALESCE(EXCLUDED.work_schedule_config, system_settings.work_schedule_config);
             `, [
               s.organizationName || "\u0634\u0631\u06A9\u062A \u0645\u0647\u0646\u062F\u0633\u06CC \u0648 \u0646\u0648\u0622\u0648\u0631\u06CC \u062F\u0627\u062F\u0647\u200C\u067E\u0631\u062F\u0627\u0632",
               s.organizationLogo || "",
@@ -28666,7 +28693,8 @@ app.post("/api/sync", async (req, res) => {
               JSON.stringify(s.leaveTypes || []),
               JSON.stringify(s.specialWorkTypes || []),
               JSON.stringify(s.blockedIps || []),
-              s.aiFlowConfig ? JSON.stringify(s.aiFlowConfig) : null
+              s.aiFlowConfig ? JSON.stringify(s.aiFlowConfig) : null,
+              schedulePayload
             ]);
           } catch {
           }

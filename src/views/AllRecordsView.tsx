@@ -14,7 +14,10 @@ import {
   toPersianDigits,
   getJalaliWeekday,
   formatDateWithWeekday,
-  getRecordInTimezone
+  getRecordInTimezone,
+  calculateWorkDeficitSummary,
+  getDailyExpectedMinutes,
+  isWorkingDay
 } from '../utils/jalali';
 import { getActiveTimezone } from '../utils/timezone';
 import {
@@ -86,6 +89,7 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
   const [isEndDateManuallySet, setIsEndDateManuallySet] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const [showDeficitInfo, setShowDeficitInfo] = useState(true);
   const settings = StorageService.getSettings();
 
   // Form States for Add / Edit
@@ -269,6 +273,43 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
 
     return { total, regular, leave, mission, special, count: filteredRecords.length, daysCount: dayGroups.length };
   }, [dayGroups, filteredRecords]);
+
+  const scopeDeficitSummary = useMemo(() => {
+    const todayJalali = getTodayJalali();
+    const mappedAll = records.map(r => {
+      const z = getRecordInTimezone(r);
+      return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+    });
+    if (!isAdmin || selectedUserId !== 'all') {
+      const targetUid = isAdmin ? selectedUserId : user.id;
+      return calculateWorkDeficitSummary(
+        mappedAll.filter(r => r.userId === targetUid),
+        filterStartDate,
+        filterEndDate,
+        settings,
+        todayJalali
+      );
+    }
+    const staff = allUsers.filter(u => u.role !== 'admin' && u.isActive !== false && !u.isArchived);
+    let expectedMinutes = 0;
+    let workedMinutes = 0;
+    let deficitMinutes = 0;
+    let workingDaysCount = 0;
+    staff.forEach(u => {
+      const s = calculateWorkDeficitSummary(
+        mappedAll.filter(r => r.userId === u.id),
+        filterStartDate,
+        filterEndDate,
+        settings,
+        todayJalali
+      );
+      expectedMinutes += s.expectedMinutes;
+      workedMinutes += s.workedMinutes;
+      deficitMinutes += s.deficitMinutes;
+      workingDaysCount = Math.max(workingDaysCount, s.workingDaysCount);
+    });
+    return { expectedMinutes, workedMinutes, deficitMinutes, workingDaysCount };
+  }, [records, isAdmin, selectedUserId, user.id, filterStartDate, filterEndDate, settings, allUsers]);
 
   // Open Create Modal (optionally for a specific date)
   const handleOpenCreateModal = (specificDate?: string) => {
@@ -538,7 +579,7 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
       </div>
 
       {/* KPI Cards across selected filter */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3.5">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <span className="text-[11px] font-semibold text-slate-500 block">{isPersian ? 'مجموع ساعات ثبتی' : 'Total Hours'}</span>
           <div className="mt-2 text-base font-black text-emerald-600 font-b-mitra">
@@ -577,6 +618,18 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
             {formatMinutes(grandStats.special, isPersian)}
           </div>
           <span className="text-[10px] text-slate-400 font-b-nazanin">{isPersian ? 'قطعی برق، اضطراری' : 'Power outage, etc.'}</span>
+        </div>
+
+        <div className={`bg-white dark:bg-slate-900 p-4 rounded-2xl border shadow-xs ${scopeDeficitSummary.deficitMinutes > 0 ? 'border-rose-200' : 'border-emerald-200'}`}>
+          <span className="text-[11px] font-semibold text-slate-500 block">{isPersian ? 'کسر کار بازه' : 'Range Deficit'}</span>
+          <div className={`mt-2 text-base font-black font-b-mitra ${scopeDeficitSummary.deficitMinutes > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+            {formatMinutes(scopeDeficitSummary.deficitMinutes, isPersian)}
+          </div>
+          <span className="text-[10px] text-slate-400 font-b-nazanin">
+            {isPersian
+              ? `موظف: ${formatMinutes(scopeDeficitSummary.expectedMinutes, true)}`
+              : `Required: ${formatMinutes(scopeDeficitSummary.expectedMinutes, false)}`}
+          </span>
         </div>
       </div>
 
@@ -721,6 +774,18 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => setShowDeficitInfo(prev => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                showDeficitInfo
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
+            >
+              {isPersian ? 'نمایش کسر کار' : 'Show Deficit'}
+            </button>
+
             <span className="text-xs text-slate-500 font-semibold font-b-nazanin">
               {toPersianDigits(dayGroups.length)} روز | {toPersianDigits(filteredRecords.length)} رکورد
             </span>
@@ -786,6 +851,25 @@ export const AllRecordsView: React.FC<AllRecordsViewProps> = ({
                       <span>{isPersian ? 'کل کارکرد روز:' : 'Total:'}</span>
                       <span className="text-sm">{formatMinutes(group.totalMinutes, isPersian)}</span>
                     </div>
+
+                    {showDeficitInfo && (!isAdmin || selectedUserId !== 'all') && (() => {
+                      const expectedDay = isWorkingDay(group.date, settings) ? getDailyExpectedMinutes(settings) : 0;
+                      const dayDeficit = Math.max(0, expectedDay - group.totalMinutes);
+                      if (expectedDay === 0) return null;
+                      return (
+                        <span
+                          className={`text-[11px] px-2.5 py-1 rounded-lg border font-bold ${
+                            dayDeficit > 0
+                              ? 'bg-rose-50 text-rose-600 border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {dayDeficit > 0
+                            ? `${isPersian ? 'کسر کار:' : 'Deficit:'} ${formatMinutes(dayDeficit, isPersian)}`
+                            : (isPersian ? 'تکمیل موظف' : 'Complete')}
+                        </span>
+                      );
+                    })()}
 
                     {/* Breakdown pills if present */}
                     {group.regularMinutes > 0 && (

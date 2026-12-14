@@ -8,7 +8,10 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import {
   getTodayJalali,
+  getCurrentJalaliParts,
+  getDaysInJalaliMonth,
   calculateFullDurationMinutes,
+  calculateWorkDeficitSummary,
   formatMinutes,
   toPersianDigits,
   formatDateWithWeekday,
@@ -429,6 +432,22 @@ export const WorkRecordsView: React.FC<WorkRecordsViewProps> = ({
     return filteredAndSortedRecords.reduce((acc, r) => acc + r.durationMinutes, 0);
   }, [filteredAndSortedRecords]);
 
+  const [showDeficitSummary, setShowDeficitSummary] = useState(true);
+
+  const personalDeficitSummary = useMemo(() => {
+    const parts = getCurrentJalaliParts();
+    const ym = `${parts.year}/${String(parts.month).padStart(2, '0')}`;
+    const effStart = filterStartDate || `${ym}/01`;
+    const effEnd = filterEndDate || `${ym}/${String(getDaysInJalaliMonth(parts.year, parts.month)).padStart(2, '0')}`;
+    const allMyRecs = StorageService.getAttendanceRecords()
+      .filter(r => r.userId === user.id)
+      .map(r => {
+        const z = getRecordInTimezone(r);
+        return { ...r, date: z.startDate, startDate: z.startDate, startTime: z.startTime, endDate: z.endDate, endTime: z.endTime };
+      });
+    return calculateWorkDeficitSummary(allMyRecs, effStart, effEnd, settings, getTodayJalali());
+  }, [user.id, filterStartDate, filterEndDate, settings, records]);
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -543,10 +562,33 @@ export const WorkRecordsView: React.FC<WorkRecordsViewProps> = ({
           </button>
         )}
 
-        <div className="mr-auto ml-auto sm:ml-0 text-xs text-slate-500 font-semibold self-end pb-2 font-b-nazanin">
-          {isPersian ? 'مجموع فیلتر شده:' : 'Filtered Sum:'}{' '}
-          <span className="text-slate-900 font-bold text-sm font-b-mitra">
-            {formatMinutes(totalFilteredMinutes, isPersian)}
+        <div className="mr-auto ml-auto sm:ml-0 flex flex-wrap items-center gap-3 text-xs text-slate-500 font-semibold self-end pb-2 font-b-nazanin">
+          <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showDeficitSummary}
+              onChange={e => setShowDeficitSummary(e.target.checked)}
+              className="rounded text-rose-600 cursor-pointer"
+            />
+            <span>{isPersian ? 'نمایش کسر کار' : 'Show Deficit'}</span>
+          </label>
+
+          {showDeficitSummary && (
+            <span className={personalDeficitSummary.deficitMinutes > 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold'}>
+              {filterStartDate || filterEndDate
+                ? (isPersian ? 'کسر کار کل بازه:' : 'Range Deficit:')
+                : (isPersian ? 'کسر کار ماه جاری:' : 'Month Deficit:')}{' '}
+              <span className="font-b-mitra text-sm">
+                {formatMinutes(personalDeficitSummary.deficitMinutes, isPersian)}
+              </span>
+            </span>
+          )}
+
+          <span>
+            {isPersian ? 'مجموع فیلتر شده:' : 'Filtered Sum:'}{' '}
+            <span className="text-slate-900 font-bold text-sm font-b-mitra">
+              {formatMinutes(totalFilteredMinutes, isPersian)}
+            </span>
           </span>
         </div>
       </div>

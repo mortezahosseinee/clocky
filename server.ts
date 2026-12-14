@@ -175,6 +175,11 @@ app.get("/api/sync", async (req, res) => {
             "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB",
           )
           .catch(() => {});
+        await pgPool
+          .query(
+            "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB",
+          )
+          .catch(() => {});
         const settingsRes = await pgPool
           .query("SELECT * FROM system_settings WHERE id = 1")
           .catch(() => ({ rows: [] }));
@@ -293,6 +298,20 @@ app.get("/api/sync", async (req, res) => {
           } else if (existingFile.settings?.aiFlowConfig) {
             aiFlowConfig = existingFile.settings.aiFlowConfig;
           }
+          let workScheduleConfig: any = undefined;
+          if (s.work_schedule_config) {
+            workScheduleConfig =
+              typeof s.work_schedule_config === "string"
+                ? JSON.parse(s.work_schedule_config)
+                : s.work_schedule_config;
+          } else if (existingFile.settings) {
+            workScheduleConfig = {
+              dailyWorkHours: existingFile.settings.dailyWorkHours,
+              weekendDays: existingFile.settings.weekendDays,
+              nonWorkingDates: existingFile.settings.nonWorkingDates,
+              customWorkingDates: existingFile.settings.customWorkingDates,
+            };
+          }
           settings = {
             organizationName: s.organization_name || "",
             organizationLogo: s.organization_logo || "",
@@ -304,6 +323,23 @@ app.get("/api/sync", async (req, res) => {
             specialWorkTypes: s.special_work_types,
             blockedIps: s.blocked_ips,
             aiFlowConfig,
+            ...(workScheduleConfig && typeof workScheduleConfig === "object"
+              ? {
+                  dailyWorkHours:
+                    typeof workScheduleConfig.dailyWorkHours === "number"
+                      ? workScheduleConfig.dailyWorkHours
+                      : undefined,
+                  weekendDays: Array.isArray(workScheduleConfig.weekendDays)
+                    ? workScheduleConfig.weekendDays
+                    : undefined,
+                  nonWorkingDates: Array.isArray(workScheduleConfig.nonWorkingDates)
+                    ? workScheduleConfig.nonWorkingDates
+                    : undefined,
+                  customWorkingDates: Array.isArray(workScheduleConfig.customWorkingDates)
+                    ? workScheduleConfig.customWorkingDates
+                    : undefined,
+                }
+              : {}),
           };
         }
 
@@ -866,12 +902,37 @@ app.post("/api/sync", async (req, res) => {
                 "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB",
               )
               .catch(() => {});
+            await pgPool
+              .query(
+                "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB",
+              )
+              .catch(() => {});
+            const hasScheduleFields =
+              typeof s.dailyWorkHours === "number" ||
+              Array.isArray(s.weekendDays) ||
+              Array.isArray(s.nonWorkingDates) ||
+              Array.isArray(s.customWorkingDates);
+            const schedulePayload = hasScheduleFields
+              ? JSON.stringify({
+                  dailyWorkHours:
+                    typeof s.dailyWorkHours === "number" ? s.dailyWorkHours : 8,
+                  weekendDays: Array.isArray(s.weekendDays)
+                    ? s.weekendDays
+                    : [5],
+                  nonWorkingDates: Array.isArray(s.nonWorkingDates)
+                    ? s.nonWorkingDates
+                    : [],
+                  customWorkingDates: Array.isArray(s.customWorkingDates)
+                    ? s.customWorkingDates
+                    : [],
+                })
+              : null;
             await pgPool.query(
               `
               INSERT INTO system_settings (
                 id, organization_name, organization_logo, primary_color, secondary_color,
-                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips, ai_flow_config
-              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb)
+                accent_color, temp_password_expiry_minutes, leave_types, special_work_types, blocked_ips, ai_flow_config, work_schedule_config
+              ) VALUES (1, $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb)
               ON CONFLICT (id) DO UPDATE SET
                 organization_name = EXCLUDED.organization_name,
                 organization_logo = EXCLUDED.organization_logo,
@@ -882,7 +943,8 @@ app.post("/api/sync", async (req, res) => {
                 leave_types = EXCLUDED.leave_types,
                 special_work_types = EXCLUDED.special_work_types,
                 blocked_ips = EXCLUDED.blocked_ips,
-                ai_flow_config = COALESCE(EXCLUDED.ai_flow_config, system_settings.ai_flow_config);
+                ai_flow_config = COALESCE(EXCLUDED.ai_flow_config, system_settings.ai_flow_config),
+                work_schedule_config = COALESCE(EXCLUDED.work_schedule_config, system_settings.work_schedule_config);
             `,
               [
                 s.organizationName || "شرکت مهندسی و نوآوری داده‌پرداز",
@@ -895,6 +957,7 @@ app.post("/api/sync", async (req, res) => {
                 JSON.stringify(s.specialWorkTypes || []),
                 JSON.stringify(s.blockedIps || []),
                 s.aiFlowConfig ? JSON.stringify(s.aiFlowConfig) : null,
+                schedulePayload,
               ],
             );
           } catch {}
@@ -2360,6 +2423,11 @@ app.get("/api/integrations/ai-flow/config", async (req, res) => {
             "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB",
           )
           .catch(() => {});
+        await pgPool
+          .query(
+            "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB",
+          )
+          .catch(() => {});
         const sRes = await pgPool
           .query("SELECT ai_flow_config FROM system_settings WHERE id = 1")
           .catch(() => ({ rows: [] }));
@@ -2583,6 +2651,11 @@ app.post("/api/integrations/ai-flow/notify", async (req, res) => {
             "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB",
           )
           .catch(() => {});
+        await pgPool
+          .query(
+            "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB",
+          )
+          .catch(() => {});
         const sRes = await pgPool
           .query("SELECT ai_flow_config FROM system_settings WHERE id = 1")
           .catch(() => ({ rows: [] }));
@@ -2786,6 +2859,11 @@ app.post("/api/integrations/ai-flow/sync-batch", async (req, res) => {
         await pgPool
           .query(
             "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS ai_flow_config JSONB",
+          )
+          .catch(() => {});
+        await pgPool
+          .query(
+            "ALTER TABLE system_settings ADD COLUMN IF NOT EXISTS work_schedule_config JSONB",
           )
           .catch(() => {});
         const sRes = await pgPool

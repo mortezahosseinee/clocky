@@ -1,8 +1,31 @@
 import { ChangelogItem } from "../types";
 
-export const APP_CURRENT_VERSION = "v2.0.24";
+export const APP_CURRENT_VERSION = "v2.0.25";
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: "v2.0.25",
+    releaseDate: "2026-12-14",
+    releaseDateFa: "۱۴۰۵/۰۹/۲۳",
+    titleFa:
+      "تثبیت باکس تایمر زنده، پیش‌فرض داشبورد ماه جاری، تقویم روزهای کاری مدیر و محاسبه کسر کار در داشبورد و گزارش‌ها",
+    titleEn:
+      "Fixed Live Stopwatch Width, Monthly Dashboard Defaults, Admin Working Calendar & Work Deficit Reporting",
+    changesFa: [
+      "تثبیت عرض و تراز اعداد باکس «مدت زمان سپری شده» در تایمر کارکرد زنده (جلوگیری از کوچک و بزرگ شدن باکس با تغییر ثانیه‌ها)",
+      "تنظیم فیلتر پیش‌فرض داشبورد اختصاصی روی «ماه جاری» و انتخاب خودکار پروژه‌ای که کاربر بیشترین ساعت کارکرد را در بازه انتخاب‌شده روی آن داشته است",
+      "افزودن بخش «ساعت کاری روزانه و تقویم روزهای کاری» در تنظیمات مدیر با امکان تعیین ساعت موظف روزانه، روزهای تعطیل هفتگی و کلیک روی روزهای تقویم ماهانه برای حذف/قرمز کردن روزهای تعطیل شرکت",
+      "نمایش کسر کار روزانه (هر روز) و کسر کار کل بازه انتخاب‌شده در داشبورد اختصاصی پرسنل بر اساس روزهای کاری تا تاریخ امروز",
+      "افزودن ستون، فیلتر و خروجی Excel/PDF کسر کار و ساعت موظف بازه در تمام گزارش‌های مدیر و پرسنل (گزارش تجمیعی، جزئیات روزانه کارکرد و سوابق تردد)"
+    ],
+    changesEn: [
+      "Fixed the Live Work Tracker stopwatch box width and enabled tabular numerals to prevent layout jitter per second",
+      "Changed Personal Dashboard default filter to Current Month and auto-selected the user's highest-logged project within the active date range",
+      "Added Daily Work Hours and interactive Jalali Monthly Working Calendar in Admin Settings with one-click date removal/holiday marking",
+      "Added per-day and total filtered range Work Deficit tracking to the Personal Dashboard up to today",
+      "Added Work Deficit & Required Hours metrics, toggles, and Excel/PDF exports across Reports, All Records, and Work Records views"
+    ],
+  },
   {
     version: "v2.0.24",
     releaseDate: "2026-12-14",

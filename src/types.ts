@@ -43,6 +43,10 @@ export interface SystemSettings {
   organizationLogo?: string;
   customTitles?: Record<string, string>;
   aiFlowConfig?: AiFlowIntegrationConfig;
+  dailyWorkHours?: number;
+  weekendDays?: number[];
+  nonWorkingDates?: string[];
+  customWorkingDates?: string[];
 }
 
 export interface User {

@@ -469,3 +469,201 @@ export function formatTimeOnlyInTimezone(
   const hhmm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
   return isPersian ? toPersianDigits(hhmm) : hhmm;
 }
+
+export interface WorkScheduleSettingsLike {
+  dailyWorkHours?: number;
+  weekendDays?: number[];
+  nonWorkingDates?: string[];
+  customWorkingDates?: string[];
+}
+
+export interface DailyWorkDeficitItem {
+  date: string;
+  isWorkingDay: boolean;
+  expectedMinutes: number;
+  workedMinutes: number;
+  deficitMinutes: number;
+}
+
+export interface WorkDeficitSummary {
+  startDate: string;
+  endDate: string;
+  effectiveEndDate: string;
+  workingDaysCount: number;
+  dailyExpectedMinutes: number;
+  expectedMinutes: number;
+  workedMinutes: number;
+  deficitMinutes: number;
+  dailyBreakdown: DailyWorkDeficitItem[];
+}
+
+/**
+ * Returns JS Date.getDay() (0=Sunday .. 6=Saturday) for a Jalali date string (YYYY/MM/DD).
+ */
+export function getJalaliJsDayIndex(dateStr: string | undefined | null): number {
+  if (!dateStr) return -1;
+  const parts = String(dateStr).trim().split('/').map(Number);
+  if (parts.length < 3 || parts.some(isNaN)) return -1;
+  const [gy, gm, gd] = jalaliToGregorian(parts[0], parts[1], parts[2]);
+  return new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay();
+}
+
+/**
+ * Expected work minutes per working day based on system settings (default 8h = 480m).
+ */
+export function getDailyExpectedMinutes(settings?: WorkScheduleSettingsLike | null): number {
+  const hrs =
+    settings && typeof settings.dailyWorkHours === 'number' && !isNaN(settings.dailyWorkHours) && settings.dailyWorkHours >= 0
+      ? settings.dailyWorkHours
+      : 8;
+  return Math.round(hrs * 60);
+}
+
+/**
+ * Determines whether a Jalali date (YYYY/MM/DD) is a working day according to system settings.
+ */
+export function isWorkingDay(dateStr: string | undefined | null, settings?: WorkScheduleSettingsLike | null): boolean {
+  if (!dateStr) return false;
+  const clean = String(dateStr).trim();
+  const nonWorking = Array.isArray(settings?.nonWorkingDates) ? settings!.nonWorkingDates! : [];
+  if (nonWorking.includes(clean)) return false;
+
+  const customWorking = Array.isArray(settings?.customWorkingDates) ? settings!.customWorkingDates! : [];
+  if (customWorking.includes(clean)) return true;
+
+  const jsDay = getJalaliJsDayIndex(clean);
+  if (jsDay < 0) return false;
+  const weekendDays = Array.isArray(settings?.weekendDays) ? settings!.weekendDays! : [5];
+  return !weekendDays.includes(jsDay);
+}
+
+/**
+ * Generates an ordered array of Jalali YYYY/MM/DD strings between startDate and endDate inclusive.
+ */
+export function iterateJalaliDateRange(startDate: string, endDate: string): string[] {
+  if (!startDate || !endDate) return [];
+  const sParts = startDate.split('/').map(Number);
+  const eParts = endDate.split('/').map(Number);
+  if (sParts.length < 3 || eParts.length < 3 || sParts.some(isNaN) || eParts.some(isNaN)) return [];
+
+  const [sy, sm, sd] = jalaliToGregorian(sParts[0], sParts[1], sParts[2]);
+  const [ey, em, ed] = jalaliToGregorian(eParts[0], eParts[1], eParts[2]);
+  let curMs = Date.UTC(sy, sm - 1, sd);
+  const endMs = Date.UTC(ey, em - 1, ed);
+  if (curMs > endMs) return [];
+
+  const out: string[] = [];
+  const maxDays = 3660;
+  let count = 0;
+  while (curMs <= endMs && count < maxDays) {
+    const dt = new Date(curMs);
+    const [jy, jm, jd] = gregorianToJalali(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+    out.push(`${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`);
+    curMs += 86400000;
+    count += 1;
+  }
+  return out;
+}
+
+/**
+ * Computes monthly working days count and expected minutes for a given Jalali year/month.
+ */
+export function getMonthWorkingSummary(
+  jy: number,
+  jm: number,
+  settings?: WorkScheduleSettingsLike | null
+): { daysInMonth: number; workingDaysCount: number; expectedMinutes: number } {
+  const daysInMonth = getDaysInJalaliMonth(jy, jm);
+  const ym = `${jy}/${String(jm).padStart(2, '0')}`;
+  let workingDaysCount = 0;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${ym}/${String(d).padStart(2, '0')}`;
+    if (isWorkingDay(dateStr, settings)) workingDaysCount += 1;
+  }
+  const dailyExpectedMinutes = getDailyExpectedMinutes(settings);
+  return {
+    daysInMonth,
+    workingDaysCount,
+    expectedMinutes: workingDaysCount * dailyExpectedMinutes
+  };
+}
+
+/**
+ * Calculates daily and aggregate work deficit ("کسر کار") across a Jalali date range up to todayJalali.
+ * Records can optionally be passed as already scoped to a user; dates are converted to active timezone.
+ */
+export function calculateWorkDeficitSummary(
+  records: Array<{ date?: string; startDate?: string; startTime?: string; endDate?: string; endTime?: string; durationMinutes?: number; sourceTimezone?: string }>,
+  startDate: string,
+  endDate: string,
+  settings?: WorkScheduleSettingsLike | null,
+  todayJalali?: string
+): WorkDeficitSummary {
+  const today = todayJalali || getTodayJalali();
+  const dailyExpectedMinutes = getDailyExpectedMinutes(settings);
+
+  const dailyWorkedMap = new Map<string, number>();
+  let minRecDate = '';
+  let maxRecDate = '';
+  for (const r of records || []) {
+    const d = getRecordInTimezone(r).startDate || r.date || '';
+    if (!d) continue;
+    dailyWorkedMap.set(d, (dailyWorkedMap.get(d) || 0) + (r.durationMinutes || 0));
+    if (!minRecDate || d < minRecDate) minRecDate = d;
+    if (!maxRecDate || d > maxRecDate) maxRecDate = d;
+  }
+
+  let effStart = startDate || minRecDate || '';
+  let rawEnd = endDate || (maxRecDate && maxRecDate > today ? maxRecDate : today);
+  let effEnd = rawEnd > today ? today : rawEnd;
+
+  if (!effStart || !effEnd || effStart > effEnd) {
+    return {
+      startDate: effStart,
+      endDate: rawEnd,
+      effectiveEndDate: effEnd,
+      workingDaysCount: 0,
+      dailyExpectedMinutes,
+      expectedMinutes: 0,
+      workedMinutes: 0,
+      deficitMinutes: 0,
+      dailyBreakdown: []
+    };
+  }
+
+  const dates = iterateJalaliDateRange(effStart, effEnd);
+  let workingDaysCount = 0;
+  let expectedMinutes = 0;
+  let workedMinutes = 0;
+  const dailyBreakdown: DailyWorkDeficitItem[] = [];
+
+  for (const d of dates) {
+    const working = isWorkingDay(d, settings);
+    const dayExpected = working ? dailyExpectedMinutes : 0;
+    const dayWorked = dailyWorkedMap.get(d) || 0;
+    const dayDeficit = Math.max(0, dayExpected - dayWorked);
+    if (working) workingDaysCount += 1;
+    expectedMinutes += dayExpected;
+    workedMinutes += dayWorked;
+    dailyBreakdown.push({
+      date: d,
+      isWorkingDay: working,
+      expectedMinutes: dayExpected,
+      workedMinutes: dayWorked,
+      deficitMinutes: dayDeficit
+    });
+  }
+
+  const deficitMinutes = Math.max(0, expectedMinutes - workedMinutes);
+  return {
+    startDate: effStart,
+    endDate: rawEnd,
+    effectiveEndDate: effEnd,
+    workingDaysCount,
+    dailyExpectedMinutes,
+    expectedMinutes,
+    workedMinutes,
+    deficitMinutes,
+    dailyBreakdown
+  };
+}
