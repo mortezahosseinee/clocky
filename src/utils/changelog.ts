@@ -1,8 +1,25 @@
 import { ChangelogItem } from "../types";
 
-export const APP_CURRENT_VERSION = "v2.0.23";
+export const APP_CURRENT_VERSION = "v2.0.24";
 
 export const CHANGELOG: ChangelogItem[] = [
+  {
+    version: "v2.0.24",
+    releaseDate: "2026-12-14",
+    releaseDateFa: "۱۴۰۵/۰۹/۲۳",
+    titleFa:
+      "رفع خطای صفحه سفید در بخش تنظیمات و تداخل نام توابع در کارت ثبت کارکرد زنده",
+    titleEn:
+      "Fix Blank Screen in Settings View & Identifier Shadowing in Live Work Tracker",
+    changesFa: [
+      "رفع خطای رندر (صفحه سفید) هنگام ورود به صفحه «تنظیمات نرم‌افزار» ناشی از تداخل نام توابع تاریخ/ارقام در باندل تولیدی",
+      "جلوگیری از تداخل نام تابع تبدیل تاریخ در تایمر کارکرد زنده (Live Work Tracker)",
+    ],
+    changesEn: [
+      "Fixed white-screen render crash in SettingsView caused by shadowed date/digit helper identifiers in the production bundle",
+      "Resolved shadowed Jalali conversion identifier in LiveWorkTrackerCard",
+    ],
+  },
   {
     version: "v2.0.23",
     releaseDate: "2026-12-13",
